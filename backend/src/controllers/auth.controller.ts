@@ -1,0 +1,144 @@
+import { Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { userService } from '../services/user.service.js';
+import { config } from '../config/index.js';
+import { AuthenticatedRequest } from '../types/index.js';
+
+export const loginSchema = z.object({
+  identifier: z.string().min(1, 'Email or username is required'),
+  password: z.string().min(1, 'Password is required'),
+  rememberMe: z.boolean().optional(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+});
+
+export class AuthController {
+  async login(req: Request, res: Response): Promise<void> {
+    try {
+      const { identifier, password, rememberMe } = req.body;
+      const user = await userService.findByEmailOrUsername(identifier);
+
+      if (!user) {
+        res.status(401).json({ success: false, message: 'Invalid email/username or password' });
+        return;
+      }
+
+      if (user.status !== 'ACTIVE') {
+        res.status(403).json({
+          success: false,
+          message: 'Account is deactivated. Please contact your system administrator.',
+        });
+        return;
+      }
+
+      const isMatch = await bcrypt.compare(password, user.passwordHash);
+      if (!isMatch) {
+        res.status(401).json({ success: false, message: 'Invalid email/username or password' });
+        return;
+      }
+
+      // Generate JWT
+      const expiresIn = rememberMe ? '30d' : config.jwtExpiresIn;
+      const token = jwt.sign(
+        {
+          id: user.id,
+          role: user.role,
+          username: user.username,
+        },
+        config.jwtSecret,
+        { expiresIn } as any
+      );
+
+      await userService.updateLastLogin(user.id);
+
+      res.status(200).json({
+        success: true,
+        message: 'Login successful',
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          username: user.username,
+          email: user.email,
+          role: user.role,
+          permissions: user.permissions || [],
+          status: user.status,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message || 'Login failed' });
+    }
+  }
+
+  async me(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+      const user = await userService.findById(req.user.id);
+      if (!user) {
+        res.status(404).json({ success: false, message: 'User not found' });
+        return;
+      }
+
+      const { passwordHash: _, ...safeUser } = user as any;
+      res.status(200).json({ success: true, user: safeUser });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async changePassword(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+
+      const { currentPassword, newPassword } = req.body;
+      const user = await userService.findById(req.user.id);
+      if (!user) {
+        res.status(404).json({ success: false, message: 'User not found' });
+        return;
+      }
+
+      const isMatch = await bcrypt.compare(currentPassword, (user as any).passwordHash);
+      if (!isMatch) {
+        res.status(400).json({ success: false, message: 'Current password is incorrect' });
+        return;
+      }
+
+      await userService.update(req.user.id, { password: newPassword });
+      res.status(200).json({ success: true, message: 'Password updated successfully' });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async forgotPassword(req: Request, res: Response): Promise<void> {
+    try {
+      const { email } = req.body;
+      const user = await userService.findByEmailOrUsername(email);
+      // Security: Always return positive acknowledgement so user accounts cannot be probed
+      res.status(200).json({
+        success: true,
+        message:
+          'If the email address exists in our system, password reset instructions have been forwarded to the administrator.',
+      });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async logout(_req: Request, res: Response): Promise<void> {
+    res.status(200).json({ success: true, message: 'Logged out successfully' });
+  }
+}
+
+export const authController = new AuthController();

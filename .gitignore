@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.npm-cache/
+
+# Next.js build
+frontend/.next/
+frontend/out/
+
+# Backend build & local data
+backend/dist/
+backend/data/*.json
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env.local
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+

@@ -1,0 +1,274 @@
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  name         String
+  username     String    @unique
+  email        String    @unique
+  passwordHash String
+  role         String    @default("STAFF") // ADMIN or STAFF
+  permissions  String[]  @default(["farmers", "purchases", "inventory", "processing", "workers", "salaries", "karuppatti", "sales", "expenses", "reports"])
+  status       String    @default("ACTIVE") // ACTIVE or INACTIVE
+  lastLogin    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Farmer {
+  id               String     @id @default(auto()) @map("_id") @db.ObjectId
+  name             String
+  phone            String
+  village          String
+  address          String?
+  notes            String?
+  registrationDate DateTime   @default(now())
+  purchases        Purchase[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+}
+
+model Purchase {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  purchaseNumber    String   @unique
+  farmerId          String   @db.ObjectId
+  farmer            Farmer   @relation(fields: [farmerId], references: [id])
+  farmerName        String
+  purchaseDate      DateTime
+  tobaccoQuantity   Float
+  quantityUnit      String   @default("Kg")
+  ratePerUnit       Float
+  purchaseAmount    Float
+  transportCost     Float    @default(0)
+  truckRent         Float    @default(0)
+  labourCost        Float    @default(0)
+  otherExpenses     Float    @default(0)
+  totalPurchaseCost Float
+  paymentStatus     String   @default("PENDING") // PAID, PARTIAL, PENDING
+  amountPaid        Float    @default(0)
+  remainingPayment  Float    @default(0)
+  notes             String?
+  batches           Batch[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model Batch {
+  id                String             @id @default(auto()) @map("_id") @db.ObjectId
+  batchNumber       String             @unique
+  purchaseId        String?            @db.ObjectId
+  purchase          Purchase?          @relation(fields: [purchaseId], references: [id])
+  farmerName        String
+  purchaseDate      DateTime
+  initialQuantity   Float
+  currentQuantity   Float
+  quantityUnit      String             @default("Kg")
+  processingStatus  String             @default("Purchased")
+  warehouseLocation String?
+  notes             String?
+  processingRecords ProcessingRecord[]
+  sales             Sale[]
+  batchEvents       BatchEvent[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model BatchEvent {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  batchId         String   @db.ObjectId
+  batch           Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  eventType       String   // STATUS_CHANGE, PROCESSING, SALE, QUANTITY_ADJUSTMENT
+  fromStatus      String?
+  toStatus        String?
+  quantityChanged Float?
+  description     String
+  recordedBy      String?
+  createdAt       DateTime @default(now())
+}
+
+model ProcessingRecord {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  batchId         String   @db.ObjectId
+  batch           Batch    @relation(fields: [batchId], references: [id])
+  batchNumber     String
+  processingStage String
+  processingDate  DateTime
+  quantity        Float
+  maleWorkers     Int      @default(0)
+  femaleWorkers   Int      @default(0)
+  labourRate      Float
+  totalLabourCost Float
+  otherExpenses   Float    @default(0)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Worker {
+  id                  String          @id @default(auto()) @map("_id") @db.ObjectId
+  name                String
+  phone               String
+  workerType          String          // MALE, FEMALE, OTHER
+  wageCalculationType String          // PUDI_COUNT, DAILY_WAGE, CUSTOM
+  defaultRate         Float           // Pudi rate or daily wage
+  outstandingAdvance  Float           @default(0)
+  status              String          @default("ACTIVE") // ACTIVE, INACTIVE
+  joiningDate         DateTime        @default(now())
+  notes               String?
+  workLogs            WorkerWorkLog[]
+  advances            WorkerAdvance[]
+  weeklySalaries      WeeklySalary[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+}
+
+model WorkType {
+  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
+  name                String   @unique
+  description         String?
+  defaultRate         Float?
+  rateCalculationType String   @default("CUSTOM") // PER_MANI, PER_DAY, PER_COUNT, CUSTOM
+  isDefault           Boolean  @default(false)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model WorkerWorkLog {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  workerId      String   @db.ObjectId
+  worker        Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  workerName    String
+  date          DateTime
+  workTypeId    String?  @db.ObjectId
+  workType      String
+  unitsCount    Float    @default(0)
+  rateApplied   Float
+  totalEarnings Float
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model WorkerAdvance {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  advanceNumber   String   @unique
+  workerId        String   @db.ObjectId
+  worker          Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  workerName      String
+  date            DateTime
+  amount          Float
+  paymentMethod   String   @default("CASH")
+  status          String   @default("PENDING_DEDUCTION")
+  remainingAmount Float
+  reason          String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model WeeklySalary {
+  id                         String    @id @default(auto()) @map("_id") @db.ObjectId
+  salaryNumber               String    @unique
+  workerId                   String    @db.ObjectId
+  worker                     Worker    @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  workerName                 String
+  weekStartDate              DateTime
+  weekEndDate                DateTime
+  totalWork                  Float
+  grossSalary                Float
+  previousOutstandingAdvance Float
+  newAdvance                 Float     @default(0)
+  totalAdvance               Float
+  advanceDeduction           Float
+  netSalary                  Float
+  amountPaid                 Float     @default(0)
+  remainingSalary            Float     @default(0)
+  outstandingAdvance         Float     @default(0)
+  paymentStatus              String    @default("PAID")
+  paymentDate                DateTime?
+  notes                      String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+}
+
+model KaruppattiPurchase {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  purchaseNumber  String   @unique
+  purchaseDate    DateTime
+  supplierName    String
+  supplierPhone   String?
+  numberOfMuttai  Int
+  ratePerMuttai   Float
+  quantity        Float?
+  totalAmount     Float
+  paymentStatus   String   @default("PAID")
+  amountPaid      Float    @default(0)
+  remainingAmount Float    @default(0)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Sale {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  invoiceNumber   String   @unique
+  saleDate        DateTime
+  batchId         String   @db.ObjectId
+  batch           Batch    @relation(fields: [batchId], references: [id])
+  batchNumber     String
+  customerName    String
+  customerPhone   String?
+  customerAddress String?
+  quantitySold    Float
+  quantityUnit    String   @default("Kg")
+  ratePerUnit     Float
+  totalSaleAmount Float
+  paymentStatus   String   @default("PAID")
+  paymentMethod   String   @default("CASH")
+  amountPaid      Float    @default(0)
+  balanceDue      Float    @default(0)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Expense {
+  id                 String   @id @default(auto()) @map("_id") @db.ObjectId
+  expenseNumber      String   @unique
+  expenseDate        DateTime
+  category           String
+  amount             Float
+  description        String
+  relatedBatchNumber String?
+  paymentMethod      String   @default("CASH")
+  isAutoGenerated    Boolean  @default(false)
+  sourceModule       String?
+  sourceReferenceId  String?
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model BusinessSetting {
+  id                     String   @id @default(auto()) @map("_id") @db.ObjectId
+  businessName           String   @default("J&V AGRO INDUSTRIES")
+  tagline                String   @default("Rooted in Tradition. Built on Trust.")
+  address                String   @default("Main Road, Tobacco Market Complex, Tamil Nadu")
+  contactNumber          String   @default("+91 98765 43210")
+  email                  String   @default("contact@jvagro.com")
+  currency               String   @default("INR")
+  currencySymbol         String   @default("₹")
+  dateFormat             String   @default("DD/MM/YYYY")
+  defaultMalePudiRate    Float    @default(5.0)
+  defaultFemaleDailyWage Float    @default(380.0)
+  processingRates        String   @default("{\"Urikkaradhu\": 4.5, \"Perikkaradhu\": 5.0, \"Pudi Kattudhal\": 5.0, \"Ambram Pottu Maathudhal\": 6.0, \"Muttai Kattudhal\": 7.0, \"Muttai Maathudhal\": 5.5}")
+  expenseCategories      String[] @default(["Farmer Purchases", "Transportation", "Truck Rent", "Warehouse Expenses", "Processing Labour", "Worker Salaries", "Karuppatti Purchases", "Packaging Material", "Electricity & Utilities", "Maintenance", "Other Expenses"])
+  updatedAt              DateTime @updatedAt
+}

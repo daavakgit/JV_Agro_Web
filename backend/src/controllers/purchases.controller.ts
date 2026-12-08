@@ -1,0 +1,82 @@
+import { Request, Response } from 'express';
+import { z } from 'zod';
+import { purchaseService } from '../services/purchase.service.js';
+
+export const createPurchaseSchema = z.object({
+  farmerId: z.string().min(1, 'Farmer is required'),
+  purchaseDate: z.string().min(1, 'Purchase date is required'),
+  tobaccoQuantity: z.number().positive('Quantity must be greater than zero'),
+  quantityUnit: z.string().optional(),
+  ratePerUnit: z.number().positive('Rate per unit must be greater than zero'),
+  transportCost: z.number().nonnegative().optional(),
+  truckRent: z.number().nonnegative().optional(),
+  labourCost: z.number().nonnegative().optional(),
+  otherExpenses: z.number().nonnegative().optional(),
+  amountPaid: z.number().nonnegative().optional(),
+  paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional(),
+  warehouseLocation: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+export const updatePurchaseSchema = z.object({
+  amountPaid: z.number().nonnegative().optional(),
+  paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional(),
+  notes: z.string().optional(),
+});
+
+export class PurchasesController {
+  async getAll(req: Request, res: Response): Promise<void> {
+    try {
+      const purchases = await purchaseService.getAll(req.query as any);
+      res.status(200).json({ success: true, data: purchases });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async getById(req: Request, res: Response): Promise<void> {
+    try {
+      const purchase = await purchaseService.getById(String(req.params.id));
+      if (!purchase) {
+        res.status(404).json({ success: false, message: 'Purchase record not found' });
+        return;
+      }
+      res.status(200).json({ success: true, data: purchase });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async create(req: Request, res: Response): Promise<void> {
+    try {
+      const purchase = await purchaseService.create(req.body);
+      res.status(201).json({
+        success: true,
+        message: 'Tobacco purchase recorded and warehouse batch generated',
+        data: purchase,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async update(req: Request, res: Response): Promise<void> {
+    try {
+      const purchase = await purchaseService.update(String(req.params.id), req.body);
+      res.status(200).json({ success: true, message: 'Purchase details updated', data: purchase });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async delete(req: Request, res: Response): Promise<void> {
+    try {
+      await purchaseService.delete(String(req.params.id));
+      res.status(200).json({ success: true, message: 'Purchase record deleted' });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+}
+
+export const purchasesController = new PurchasesController();

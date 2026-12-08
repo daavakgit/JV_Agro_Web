@@ -1,0 +1,235 @@
+import dbManager from '../lib/db.js';
+import prisma from '../lib/prisma.js';
+import { settingService } from './setting.service.js';
+
+export class ProcessingService {
+  async getAll(query?: {
+    batchId?: string;
+    stage?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    if (dbManager.isUsingPrisma()) {
+      const where: any = {};
+      if (query?.batchId) where.batchId = query.batchId;
+      if (query?.stage) where.processingStage = query.stage;
+      if (query?.startDate || query?.endDate) {
+        where.processingDate = {};
+        if (query.startDate) where.processingDate.gte = new Date(query.startDate);
+        if (query.endDate) where.processingDate.lte = new Date(query.endDate);
+      }
+
+      return prisma.processingRecord.findMany({
+        where,
+        include: { batch: true },
+        orderBy: { processingDate: 'desc' },
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    let list = [...store.processingRecords];
+
+    if (query?.batchId) {
+      list = list.filter((pr) => pr.batchId === query.batchId);
+    }
+    if (query?.stage) {
+      list = list.filter((pr) => pr.processingStage === query.stage);
+    }
+    if (query?.startDate) {
+      const start = new Date(query.startDate).getTime();
+      list = list.filter((pr) => new Date(pr.processingDate).getTime() >= start);
+    }
+    if (query?.endDate) {
+      const end = new Date(query.endDate).getTime();
+      list = list.filter((pr) => new Date(pr.processingDate).getTime() <= end);
+    }
+
+    return list
+      .map((pr) => {
+        const batch = store.batches.find((b) => b.id === pr.batchId);
+        return { ...pr, batch };
+      })
+      .sort((a, b) => new Date(b.processingDate).getTime() - new Date(a.processingDate).getTime());
+  }
+
+  async getById(id: string) {
+    if (dbManager.isUsingPrisma()) {
+      return prisma.processingRecord.findUnique({
+        where: { id },
+        include: { batch: true },
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const pr = store.processingRecords.find((p) => p.id === id);
+    if (!pr) return null;
+
+    const batch = store.batches.find((b) => b.id === pr.batchId);
+    return { ...pr, batch };
+  }
+
+  async create(data: {
+    batchId: string;
+    processingStage: string;
+    processingDate: string;
+    quantity: number;
+    maleWorkers?: number;
+    femaleWorkers?: number;
+    labourRate?: number;
+    otherExpenses?: number;
+    notes?: string;
+    updateBatchStatus?: boolean;
+  }) {
+    const quantity = Number(data.quantity);
+    const maleWorkers = Number(data.maleWorkers || 0);
+    const femaleWorkers = Number(data.femaleWorkers || 0);
+    const otherExpenses = Number(data.otherExpenses || 0);
+
+    let labourRate = Number(data.labourRate);
+    if (!labourRate || isNaN(labourRate)) {
+      const settings = await settingService.get();
+      labourRate = (settings.processingRates && settings.processingRates[data.processingStage]) || 5.0;
+    }
+
+    // Cost calculation: based on piece rate per quantity or worker counts
+    const totalLabourCost = quantity * labourRate;
+    const totalProcessingCost = totalLabourCost + otherExpenses;
+
+    if (dbManager.isUsingPrisma()) {
+      const batch = await prisma.batch.findUnique({ where: { id: data.batchId } });
+      if (!batch) throw new Error('Batch not found');
+
+      const record = await prisma.processingRecord.create({
+        data: {
+          batchId: data.batchId,
+          batchNumber: batch.batchNumber,
+          processingStage: data.processingStage,
+          processingDate: new Date(data.processingDate),
+          quantity,
+          maleWorkers,
+          femaleWorkers,
+          labourRate,
+          totalLabourCost,
+          otherExpenses,
+          notes: data.notes || null,
+        },
+      });
+
+      // Update batch status if requested (defaults to true)
+      if (data.updateBatchStatus !== false) {
+        await prisma.batch.update({
+          where: { id: data.batchId },
+          data: { processingStatus: data.processingStage },
+        });
+
+        await prisma.batchEvent.create({
+          data: {
+            batchId: data.batchId,
+            eventType: 'PROCESSING',
+            fromStatus: batch.processingStatus,
+            toStatus: data.processingStage,
+            quantityChanged: 0,
+            description: `Processed ${quantity} ${batch.quantityUnit} in stage ${data.processingStage}`,
+          },
+        });
+      }
+
+      // Record auto expense for processing labour
+      await prisma.expense.create({
+        data: {
+          expenseNumber: `EXP-PRC-${record.id.slice(-6).toUpperCase()}`,
+          expenseDate: new Date(data.processingDate),
+          category: 'Processing Labour',
+          amount: totalProcessingCost,
+          description: `Processing [${data.processingStage}] - Batch ${batch.batchNumber} (${quantity} ${batch.quantityUnit})`,
+          relatedBatchNumber: batch.batchNumber,
+          isAutoGenerated: true,
+          sourceModule: 'PROCESSING',
+          sourceReferenceId: record.id,
+        },
+      });
+
+      return record;
+    }
+
+    const store = dbManager.getRawStore();
+    const batch = store.batches.find((b) => b.id === data.batchId);
+    if (!batch) throw new Error('Batch not found');
+
+    const prId = dbManager.generateId();
+    const newRecord = {
+      id: prId,
+      batchId: data.batchId,
+      batchNumber: batch.batchNumber,
+      processingStage: data.processingStage,
+      processingDate: data.processingDate,
+      quantity,
+      maleWorkers,
+      femaleWorkers,
+      labourRate,
+      totalLabourCost,
+      otherExpenses,
+      notes: data.notes || '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    store.processingRecords.push(newRecord);
+
+    if (data.updateBatchStatus !== false) {
+      const prevStatus = batch.processingStatus;
+      batch.processingStatus = data.processingStage;
+      batch.updatedAt = new Date().toISOString();
+
+      store.batchEvents.push({
+        id: dbManager.generateId(),
+        batchId: data.batchId,
+        eventType: 'PROCESSING',
+        fromStatus: prevStatus,
+        toStatus: data.processingStage,
+        quantityChanged: 0,
+        description: `Processed ${quantity} ${batch.quantityUnit} in stage ${data.processingStage}`,
+        recordedBy: 'Admin',
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    store.expenses.push({
+      id: dbManager.generateId(),
+      expenseNumber: `EXP-PRC-${prId.slice(-6).toUpperCase()}`,
+      expenseDate: data.processingDate,
+      category: 'Processing Labour',
+      amount: totalProcessingCost,
+      description: `Processing [${data.processingStage}] - Batch ${batch.batchNumber} (${quantity} ${batch.quantityUnit})`,
+      relatedBatchNumber: batch.batchNumber,
+      paymentMethod: 'CASH',
+      isAutoGenerated: true,
+      sourceModule: 'PROCESSING',
+      sourceReferenceId: prId,
+      notes: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    dbManager.persist();
+    return newRecord;
+  }
+
+  async getStageExpensesSummary() {
+    const records = await this.getAll();
+    const stageSummary: Record<string, { totalQuantity: number; totalCost: number; recordCount: number }> = {};
+
+    for (const r of records) {
+      if (!stageSummary[r.processingStage]) {
+        stageSummary[r.processingStage] = { totalQuantity: 0, totalCost: 0, recordCount: 0 };
+      }
+      stageSummary[r.processingStage].totalQuantity += Number(r.quantity) || 0;
+      stageSummary[r.processingStage].totalCost +=
+        (Number(r.totalLabourCost) || 0) + (Number(r.otherExpenses) || 0);
+      stageSummary[r.processingStage].recordCount += 1;
+    }
+
+    return stageSummary;
+  }
+}
+
+export const processingService = new ProcessingService();
