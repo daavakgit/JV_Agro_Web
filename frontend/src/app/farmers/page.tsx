@@ -360,7 +360,7 @@ export default function FarmersPage() {
                           <td className="px-3 py-2.5">{formatDate(p.purchaseDate)}</td>
                           <td className="px-3 py-2.5 text-right">{formatNumber(p.tobaccoQuantity)} {p.quantityUnit}</td>
                           <td className="px-3 py-2.5 text-right">{formatCurrency(p.ratePerUnit)}</td>
-                          <td className="px-3 py-2.5 text-right font-semibold">{formatCurrency(p.totalPurchaseCost)}</td>
+                          <td className="px-3 py-2.5 text-right font-semibold">{formatCurrency(p.purchaseAmount)}</td>
                           <td className="px-3 py-2.5 text-right text-emerald-700">{formatCurrency(p.amountPaid)}</td>
                           <td className="px-3 py-2.5 text-center"><PaymentStatusBadge status={p.paymentStatus} /></td>
                         </tr>

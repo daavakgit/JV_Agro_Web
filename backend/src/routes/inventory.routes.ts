@@ -15,5 +15,7 @@ router.get('/summary', requirePermission('inventory'), inventoryController.getSu
 router.get('/:id', requirePermission('inventory'), inventoryController.getById);
 router.patch('/:id/status', requirePermission('inventory'), validateBody(updateBatchStatusSchema), inventoryController.updateStatus);
 router.post('/:id/adjust', requirePermission('inventory'), validateBody(adjustStockSchema), inventoryController.adjustStock);
+router.post('/:id/archive', requirePermission('inventory'), inventoryController.archive);
+router.delete('/:id', requirePermission('inventory'), inventoryController.delete);
 
 export default router;

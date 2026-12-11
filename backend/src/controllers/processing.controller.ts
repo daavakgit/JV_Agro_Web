@@ -1,6 +1,42 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { processingService } from '../services/processing.service.js';
+import { AuthenticatedRequest } from '../types/index.js';
+
+export const createProcessingBatchSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        sourceBatchId: z.string().min(1, 'Source batch ID is required'),
+        allocatedQuantity: z
+          .number()
+          .positive('Allocated quantity must be greater than zero'),
+      })
+    )
+    .min(1, 'Select at least one inventory batch'),
+  warehouseLocation: z.string().optional(),
+  notes: z.string().optional(),
+});
+
+export const recordBatchStageSchema = z.object({
+  processingStage: z.string().min(1, 'Processing stage is required'),
+  processingDate: z.string().min(1, 'Processing date is required'),
+  quantity: z.number().positive('Quantity must be greater than zero'),
+  maleWorkers: z.number().int().nonnegative().optional(),
+  femaleWorkers: z.number().int().nonnegative().optional(),
+  labourRate: z.number().nonnegative().optional(),
+  totalLabourCost: z.number().nonnegative().optional(),
+  otherExpenses: z.number().nonnegative().optional(),
+  notes: z.string().optional(),
+});
+
+export const completeProcessingBatchSchema = z.object({
+  finalProcessedQuantity: z
+    .number()
+    .positive('Final processed quantity must be greater than zero'),
+  warehouseLocation: z.string().optional(),
+  notes: z.string().optional(),
+});
 
 export const createProcessingSchema = z.object({
   batchId: z.string().min(1, 'Batch is required'),
@@ -16,6 +52,90 @@ export const createProcessingSchema = z.object({
 });
 
 export class ProcessingController {
+  // Processing Batch Endpoints
+  async getAvailableSourceBatches(_req: Request, res: Response): Promise<void> {
+    try {
+      const batches = await processingService.getAvailableSourceBatches();
+      res.status(200).json({ success: true, data: batches });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async getAllBatches(req: Request, res: Response): Promise<void> {
+    try {
+      const batches = await processingService.getAllBatches(req.query as any);
+      res.status(200).json({ success: true, data: batches });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async getBatchById(req: Request, res: Response): Promise<void> {
+    try {
+      const batch = await processingService.getBatchById(String(req.params.id));
+      if (!batch) {
+        res.status(404).json({ success: false, message: 'Processing Batch not found' });
+        return;
+      }
+      res.status(200).json({ success: true, data: batch });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async createBatch(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const batch = await processingService.createProcessingBatch({
+        ...req.body,
+        recordedBy: req.user?.name || 'Admin',
+      });
+      res.status(201).json({
+        success: true,
+        message: `Processing Batch ${batch?.batchCode} created successfully`,
+        data: batch,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async recordBatchStage(req: Request, res: Response): Promise<void> {
+    try {
+      const result = await processingService.recordBatchStage(
+        String(req.params.id),
+        req.body
+      );
+      res.status(201).json({
+        success: true,
+        message: `Stage "${req.body.processingStage}" recorded against ${result.processingBatch?.batchCode}`,
+        data: result,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async completeBatch(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const result = await processingService.completeProcessingBatch(
+        String(req.params.id),
+        {
+          ...req.body,
+          recordedBy: req.user?.name || 'Admin',
+        }
+      );
+      res.status(200).json({
+        success: true,
+        message: `Processing Batch ${result.processingBatch?.batchCode} completed and ${result.outputBatch?.currentQuantity} ${result.outputBatch?.quantityUnit} moved to Ready for Sale inventory`,
+        data: result,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  // Stage Records & Summary Endpoints
   async getAll(req: Request, res: Response): Promise<void> {
     try {
       const records = await processingService.getAll(req.query as any);

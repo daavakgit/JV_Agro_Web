@@ -171,7 +171,7 @@ export class FarmerService {
       0
     );
     const totalPurchaseAmount = purchases.reduce(
-      (sum: number, p: any) => sum + (Number(p.totalPurchaseCost) || Number(p.purchaseAmount) || 0),
+      (sum: number, p: any) => sum + (Number(p.purchaseAmount) || 0),
       0
     );
     const totalAmountPaid = purchases.reduce(

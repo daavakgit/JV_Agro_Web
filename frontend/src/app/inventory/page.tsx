@@ -18,7 +18,7 @@ import {
   Badge,
   StatCard,
 } from '@/components/ui';
-import { Search, Warehouse, ArrowRightLeft, SlidersHorizontal, History, Layers, PackageCheck } from 'lucide-react';
+import { Search, Warehouse, ArrowRightLeft, SlidersHorizontal, History, Layers, PackageCheck, Archive, Trash2 } from 'lucide-react';
 
 export default function InventoryPage() {
   const [batches, setBatches] = useState<any[]>([]);
@@ -26,6 +26,7 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -45,12 +46,21 @@ export default function InventoryPage() {
   const [viewing, setViewing] = useState<any>(null);
   const [viewLoading, setViewLoading] = useState(false);
 
+  // Archive / Delete confirmation modal
+  const [batchActionModal, setBatchActionModal] = useState<{
+    mode: 'delete' | 'archive' | 'blocked';
+    batch: any;
+    reason: string;
+    errorMsg: string;
+  } | null>(null);
+
   const fetchInventory = async () => {
     setLoading(true);
     try {
       const params: any = {};
       if (search) params.search = search;
       if (statusFilter) params.status = statusFilter;
+      if (showArchived) params.includeArchived = true;
       const [listRes, sumRes] = await Promise.all([
         api.get('/inventory', { params }),
         api.get('/inventory/summary'),
@@ -66,7 +76,7 @@ export default function InventoryPage() {
 
   useEffect(() => {
     fetchInventory();
-  }, [statusFilter]);
+  }, [statusFilter, showArchived]);
 
   const openStatusUpdate = (batch: any) => {
     setStatusModal(batch);
@@ -136,6 +146,72 @@ export default function InventoryPage() {
     }
   };
 
+  const openDeleteBatch = (batch: any) => {
+    setError('');
+    setBatchActionModal({
+      mode: batch.hasProcessingRecords ? 'blocked' : 'delete',
+      batch,
+      reason: 'Archived due to existing processing records',
+      errorMsg: batch.hasProcessingRecords
+        ? 'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+        : '',
+    });
+  };
+
+  const openArchiveBatch = (batch: any) => {
+    setError('');
+    setBatchActionModal({
+      mode: 'archive',
+      batch,
+      reason: '',
+      errorMsg: '',
+    });
+  };
+
+  const handleConfirmDeleteBatch = async () => {
+    if (!batchActionModal) return;
+    setSubmitting(true);
+    try {
+      await api.delete(`/inventory/${batchActionModal.batch.id}`);
+      setSuccess(`Unused batch ${batchActionModal.batch.batchNumber} deleted.`);
+      setBatchActionModal(null);
+      fetchInventory();
+    } catch (err: any) {
+      const msg = getErrorMessage(err);
+      setError(msg);
+      if (err?.response?.status === 409) {
+        setBatchActionModal((prev) =>
+          prev ? { ...prev, mode: 'blocked', errorMsg: msg } : null
+        );
+      } else {
+        setBatchActionModal((prev) => (prev ? { ...prev, errorMsg: msg } : null));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmArchiveBatch = async () => {
+    if (!batchActionModal) return;
+    setSubmitting(true);
+    try {
+      await api.post(`/inventory/${batchActionModal.batch.id}/archive`, {
+        reason: batchActionModal.reason || undefined,
+      });
+      setSuccess(
+        `Batch ${batchActionModal.batch.batchNumber} archived safely. Processing history and financial records remain intact.`
+      );
+      setBatchActionModal(null);
+      fetchInventory();
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      setError(msg);
+      setBatchActionModal((prev) => (prev ? { ...prev, errorMsg: msg } : null));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const getStageBadgeVariant = (stage: string) => {
     if (stage === 'Ready for Sale') return 'success';
     if (stage === 'Sold') return 'neutral';
@@ -156,7 +232,17 @@ export default function InventoryPage() {
       {summary && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           <StatCard title="Total Batches" value={summary.totalBatches} icon={Layers} accent="dark" />
-          <StatCard title="Available Current Stock" value={`${formatNumber(summary.totalCurrentStock)} Kg`} icon={Warehouse} accent="green" />
+          <StatCard
+            title="Total Current Stock"
+            value={`${formatNumber(summary.totalCurrentStock)} Kg`}
+            subtitle={
+              summary.inProcessingStock > 0
+                ? `Includes ${formatNumber(summary.inProcessingStock)} Kg in active Processing Batches`
+                : 'Warehouse & Ready for Sale'
+            }
+            icon={Warehouse}
+            accent="green"
+          />
           <StatCard title="Initial Procured Volume" value={`${formatNumber(summary.totalInitialStock)} Kg`} icon={PackageCheck} accent="gold" />
         </div>
       )}
@@ -185,6 +271,15 @@ export default function InventoryPage() {
               <option key={st} value={st}>{st}</option>
             ))}
           </select>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#7A857D] cursor-pointer px-2">
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => setShowArchived(e.target.checked)}
+              className="rounded border-[#E5E9E2] text-[#245C3A]"
+            />
+            Show Archived
+          </label>
           <Button variant="secondary" onClick={fetchInventory}>Filter</Button>
         </div>
       </Card>
@@ -215,7 +310,19 @@ export default function InventoryPage() {
               <tbody className="divide-y divide-[#E5E9E2]">
                 {batches.map((b) => (
                   <tr key={b.id} className="hover:bg-[#F8F7F0]/60">
-                    <td className="px-4 py-3.5 font-mono text-xs font-bold text-[#245C3A]">{b.batchNumber}</td>
+                    <td className="px-4 py-3.5">
+                      <span className="font-mono text-xs font-bold text-[#245C3A]">{b.batchNumber}</span>
+                      {b.isArchived && (
+                        <span className="block mt-1 w-fit text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-semibold">
+                          Archived
+                        </span>
+                      )}
+                      {b.isProcessedOutput && (
+                        <span className="block mt-1 w-fit text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
+                          Processed Output
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3.5">
                       <p className="font-medium text-[#202B24]">{b.farmerName}</p>
                       <p className="text-xs text-[#7A857D]">{formatDate(b.purchaseDate)}</p>
@@ -230,16 +337,30 @@ export default function InventoryPage() {
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="flex items-center justify-center gap-1.5">
-                        <Button size="sm" variant="outline" onClick={() => openStatusUpdate(b)} title="Update Stage (Skip Allowed)">
-                          <ArrowRightLeft className="w-3.5 h-3.5" />
-                          Stage
-                        </Button>
-                        <button onClick={() => openAdjustModal(b)} className="p-1.5 rounded-lg text-[#7A857D] hover:bg-[#F8F7F0] hover:text-[#202B24]" title="Adjust Quantity (Drying/Loss)">
-                          <SlidersHorizontal className="w-4 h-4" />
-                        </button>
+                        {!b.isArchived && (
+                          <>
+                            <Button size="sm" variant="outline" onClick={() => openStatusUpdate(b)} title="Update Stage (Skip Allowed)">
+                              <ArrowRightLeft className="w-3.5 h-3.5" />
+                              Stage
+                            </Button>
+                            <button onClick={() => openAdjustModal(b)} className="p-1.5 rounded-lg text-[#7A857D] hover:bg-[#F8F7F0] hover:text-[#202B24]" title="Adjust Quantity (Drying/Loss)">
+                              <SlidersHorizontal className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
                         <button onClick={() => openHistory(b.id)} className="p-1.5 rounded-lg text-[#245C3A] hover:bg-[#245C3A]/10" title="View Batch Audit Timeline">
                           <History className="w-4 h-4" />
                         </button>
+                        {!b.isArchived && (
+                          <>
+                            <button onClick={() => openArchiveBatch(b)} className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-50" title="Archive Batch">
+                              <Archive className="w-4 h-4" />
+                            </button>
+                            <button onClick={() => openDeleteBatch(b)} className="p-1.5 rounded-lg text-red-600 hover:bg-red-50" title="Delete Unused Batch">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -348,6 +469,31 @@ export default function InventoryPage() {
               </div>
             </div>
 
+            {viewing.processingBatchItems?.length > 0 && (
+              <div>
+                <h4 className="text-sm font-bold text-[#202B24] mb-2">
+                  Linked Processing Batches ({viewing.processingBatchItems.length})
+                </h4>
+                <div className="space-y-2">
+                  {viewing.processingBatchItems.map((item: any) => (
+                    <div key={item.id} className="p-3 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] text-xs flex justify-between items-center">
+                      <div>
+                        <span className="font-mono font-bold text-[#245C3A]">
+                          {item.processingBatch?.batchCode || 'Processing Batch'}
+                        </span>
+                        <span className="text-[#7A857D] ml-2">
+                          Stage: {item.processingBatch?.currentStage || '-'} ({item.processingBatch?.status || '-'})
+                        </span>
+                      </div>
+                      <span className="font-semibold text-[#202B24]">
+                        Allocated: {formatNumber(item.allocatedQuantity)} {item.quantityUnit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
               <h4 className="text-sm font-bold text-[#202B24] mb-3">Complete Audit Timeline</h4>
               <div className="space-y-3 border-l-2 border-[#245C3A]/30 pl-4 ml-2">
@@ -366,6 +512,82 @@ export default function InventoryPage() {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      {/* Safe Delete / Archive Batch Confirmation Modal */}
+      <Modal
+        isOpen={!!batchActionModal}
+        onClose={() => setBatchActionModal(null)}
+        title={
+          batchActionModal?.mode === 'delete'
+            ? `Delete Batch — ${batchActionModal?.batch?.batchNumber}`
+            : batchActionModal?.mode === 'blocked'
+            ? `Cannot Delete — ${batchActionModal?.batch?.batchNumber}`
+            : `Archive Batch — ${batchActionModal?.batch?.batchNumber}`
+        }
+        subtitle={batchActionModal?.batch?.farmerName}
+        size="sm"
+      >
+        {batchActionModal && (
+          <div className="space-y-4">
+            {batchActionModal.errorMsg && (
+              <AlertBanner type="error" message={batchActionModal.errorMsg} />
+            )}
+
+            {batchActionModal.mode === 'delete' && (
+              <p className="text-sm text-[#202B24]">
+                This batch has no processing or sales records and will be permanently deleted. Are you sure?
+              </p>
+            )}
+
+            {(batchActionModal.mode === 'archive' || batchActionModal.mode === 'blocked') && (
+              <>
+                <p className="text-sm text-[#202B24]">
+                  Archiving hides this batch from new processing allocations and sales while preserving all processing history and financial records.
+                </p>
+                <Input
+                  label="Archive Reason (Optional)"
+                  value={batchActionModal.reason}
+                  onChange={(e) =>
+                    setBatchActionModal({ ...batchActionModal, reason: e.target.value })
+                  }
+                  placeholder="e.g. Processing completed or cancelled"
+                />
+              </>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setBatchActionModal(null)}
+              >
+                Cancel
+              </Button>
+              {batchActionModal.mode === 'delete' ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  loading={submitting}
+                  onClick={handleConfirmDeleteBatch}
+                >
+                  Confirm Delete
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  loading={submitting}
+                  onClick={handleConfirmArchiveBatch}
+                >
+                  <Archive className="w-4 h-4" />
+                  {batchActionModal.mode === 'blocked'
+                    ? 'Archive This Batch Instead'
+                    : 'Confirm Archive'}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </Modal>
     </AppLayout>
   );

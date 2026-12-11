@@ -52,38 +52,48 @@ model Purchase {
   totalPurchaseCost Float
   paymentStatus     String   @default("PENDING") // PAID, PARTIAL, PENDING
   amountPaid        Float    @default(0)
-  remainingPayment  Float    @default(0)
+  remainingPayment  Float     @default(0)
   notes             String?
+  isArchived        Boolean?  @default(false)
+  archivedAt        DateTime?
+  archiveReason     String?
   batches           Batch[]
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
   updatedAt         DateTime @updatedAt
 }
 
 model Batch {
-  id                String             @id @default(auto()) @map("_id") @db.ObjectId
-  batchNumber       String             @unique
-  purchaseId        String?            @db.ObjectId
-  purchase          Purchase?          @relation(fields: [purchaseId], references: [id])
-  farmerName        String
-  purchaseDate      DateTime
-  initialQuantity   Float
-  currentQuantity   Float
-  quantityUnit      String             @default("Kg")
-  processingStatus  String             @default("Purchased")
-  warehouseLocation String?
-  notes             String?
-  processingRecords ProcessingRecord[]
-  sales             Sale[]
-  batchEvents       BatchEvent[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  id                      String                @id @default(auto()) @map("_id") @db.ObjectId
+  batchNumber             String                @unique
+  purchaseId              String?               @db.ObjectId
+  purchase                Purchase?             @relation(fields: [purchaseId], references: [id])
+  farmerName              String
+  purchaseDate            DateTime
+  initialQuantity         Float
+  currentQuantity         Float
+  quantityUnit            String                @default("Kg")
+  processingStatus        String                @default("Purchased")
+  warehouseLocation       String?
+  isProcessedOutput       Boolean               @default(false)
+  sourceProcessingBatchId String?               @db.ObjectId
+  notes                   String?
+  isArchived              Boolean?              @default(false)
+  archivedAt              DateTime?
+  archivedBy              String?
+  archiveReason           String?
+  processingRecords       ProcessingRecord[]
+  processingBatchItems    ProcessingBatchItem[]
+  sales                   Sale[]
+  batchEvents             BatchEvent[]
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
 }
 
 model BatchEvent {
   id              String   @id @default(auto()) @map("_id") @db.ObjectId
   batchId         String   @db.ObjectId
   batch           Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  eventType       String   // STATUS_CHANGE, PROCESSING, SALE, QUANTITY_ADJUSTMENT
+  eventType       String   // STATUS_CHANGE, PROCESSING, PROCESSING_ALLOCATION, SALE, QUANTITY_ADJUSTMENT
   fromStatus      String?
   toStatus        String?
   quantityChanged Float?
@@ -92,22 +102,61 @@ model BatchEvent {
   createdAt       DateTime @default(now())
 }
 
+model ProcessingBatch {
+  id                       String                @id @default(auto()) @map("_id") @db.ObjectId
+  batchCode                String                @unique
+  warehouseLocation        String?
+  totalQuantity            Float
+  currentProcessedQuantity Float                 @default(0)
+  finalProcessedQuantity   Float                 @default(0)
+  quantityUnit             String                @default("Kg")
+  currentStage             String                @default("Created")
+  status                   String                @default("CREATED") // CREATED, IN_PROGRESS, COMPLETED
+  totalProcessingExpense   Float                 @default(0)
+  outputBatchId            String?               @db.ObjectId
+  notes                    String?
+  completedAt              DateTime?
+  items                    ProcessingBatchItem[]
+  processingRecords        ProcessingRecord[]
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+}
+
+model ProcessingBatchItem {
+  id                String          @id @default(auto()) @map("_id") @db.ObjectId
+  processingBatchId String          @db.ObjectId
+  processingBatch   ProcessingBatch @relation(fields: [processingBatchId], references: [id], onDelete: Cascade)
+  sourceBatchId     String          @db.ObjectId
+  sourceBatch       Batch           @relation(fields: [sourceBatchId], references: [id])
+  sourceBatchNumber String
+  purchaseId        String?         @db.ObjectId
+  farmerName        String
+  purchaseDate      DateTime
+  availableBefore   Float
+  allocatedQuantity Float
+  quantityUnit      String          @default("Kg")
+  createdAt         DateTime        @default(now())
+}
+
 model ProcessingRecord {
-  id              String   @id @default(auto()) @map("_id") @db.ObjectId
-  batchId         String   @db.ObjectId
-  batch           Batch    @relation(fields: [batchId], references: [id])
-  batchNumber     String
-  processingStage String
-  processingDate  DateTime
-  quantity        Float
-  maleWorkers     Int      @default(0)
-  femaleWorkers   Int      @default(0)
-  labourRate      Float
-  totalLabourCost Float
-  otherExpenses   Float    @default(0)
-  notes           String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                  String           @id @default(auto()) @map("_id") @db.ObjectId
+  batchId             String?          @db.ObjectId
+  batch               Batch?           @relation(fields: [batchId], references: [id])
+  batchNumber         String?
+  processingBatchId   String?          @db.ObjectId
+  processingBatch     ProcessingBatch? @relation(fields: [processingBatchId], references: [id], onDelete: Cascade)
+  processingBatchCode String?
+  processingStage     String
+  processingDate      DateTime
+  quantity            Float
+  maleWorkers         Int              @default(0)
+  femaleWorkers       Int              @default(0)
+  labourRate          Float
+  totalLabourCost     Float
+  otherExpenses       Float            @default(0)
+  notes               String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
 }
 
 model Worker {
@@ -152,7 +201,11 @@ model WorkerWorkLog {
   rateApplied   Float
   totalEarnings Float
   notes         String?
-  createdAt     DateTime @default(now())
+  salaryId      String?       @db.ObjectId
+  weeklySalary  WeeklySalary? @relation(fields: [salaryId], references: [id], onDelete: SetNull)
+  salaryNumber  String?
+  isLocked      Boolean?      @default(false)
+  createdAt     DateTime      @default(now())
   updatedAt     DateTime @updatedAt
 }
 
@@ -191,10 +244,12 @@ model WeeklySalary {
   amountPaid                 Float     @default(0)
   remainingSalary            Float     @default(0)
   outstandingAdvance         Float     @default(0)
-  paymentStatus              String    @default("PAID")
+  paymentStatus              String          @default("PAID")
+  paymentMethod              String?         @default("CASH")
   paymentDate                DateTime?
   notes                      String?
-  createdAt                  DateTime  @default(now())
+  workLogs                   WorkerWorkLog[]
+  createdAt                  DateTime        @default(now())
   updatedAt                  DateTime  @updatedAt
 }
 
@@ -268,6 +323,7 @@ model BusinessSetting {
   dateFormat             String   @default("DD/MM/YYYY")
   defaultMalePudiRate    Float    @default(5.0)
   defaultFemaleDailyWage Float    @default(380.0)
+  payrollWeekStartDay    String?  @default("MONDAY")
   processingRates        String   @default("{\"Urikkaradhu\": 4.5, \"Perikkaradhu\": 5.0, \"Pudi Kattudhal\": 5.0, \"Ambram Pottu Maathudhal\": 6.0, \"Muttai Kattudhal\": 7.0, \"Muttai Maathudhal\": 5.5}")
   expenseCategories      String[] @default(["Farmer Purchases", "Transportation", "Truck Rent", "Warehouse Expenses", "Processing Labour", "Worker Salaries", "Karuppatti Purchases", "Packaging Material", "Electricity & Utilities", "Maintenance", "Other Expenses"])
   updatedAt              DateTime @updatedAt

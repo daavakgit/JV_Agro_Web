@@ -1,38 +1,107 @@
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 
+export class BatchConflictError extends Error {
+  public statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'BatchConflictError';
+  }
+}
+
 export class InventoryService {
+  async getBatchDependencySummary(batchId: string) {
+    if (dbManager.isUsingPrisma()) {
+      const [processingBatchItemsCount, processingRecordsCount, salesCount] = await Promise.all([
+        prisma.processingBatchItem.count({ where: { sourceBatchId: batchId } }),
+        prisma.processingRecord.count({ where: { batchId } }),
+        prisma.sale.count({ where: { batchId } }),
+      ]);
+      return {
+        processingBatchItemsCount,
+        processingRecordsCount,
+        salesCount,
+        hasProcessingRecords: processingBatchItemsCount > 0 || processingRecordsCount > 0,
+        hasSales: salesCount > 0,
+      };
+    }
+
+    const store = dbManager.getRawStore();
+    const processingBatchItemsCount = (store.processingBatchItems || []).filter(
+      (i) => i.sourceBatchId === batchId
+    ).length;
+    const processingRecordsCount = (store.processingRecords || []).filter(
+      (r) => r.batchId === batchId
+    ).length;
+    const salesCount = (store.sales || []).filter((s) => s.batchId === batchId).length;
+    return {
+      processingBatchItemsCount,
+      processingRecordsCount,
+      salesCount,
+      hasProcessingRecords: processingBatchItemsCount > 0 || processingRecordsCount > 0,
+      hasSales: salesCount > 0,
+    };
+  }
+
   async getAll(query?: {
     status?: string;
     warehouseLocation?: string;
     search?: string;
     inStockOnly?: boolean;
+    includeArchived?: boolean | string;
   }) {
+    const showArchived =
+      query?.includeArchived === true || query?.includeArchived === 'true';
+
     if (dbManager.isUsingPrisma()) {
-      const where: any = {};
-      if (query?.status) where.processingStatus = query.status;
-      if (query?.warehouseLocation) where.warehouseLocation = query.warehouseLocation;
-      if (query?.inStockOnly) where.currentQuantity = { gt: 0 };
+      const andClauses: any[] = [];
+      if (!showArchived) {
+        andClauses.push({
+          OR: [{ isArchived: false }, { isArchived: null }, { isArchived: { isSet: false } }],
+        });
+      }
+      if (query?.status) andClauses.push({ processingStatus: query.status });
+      if (query?.warehouseLocation) andClauses.push({ warehouseLocation: query.warehouseLocation });
+      if (query?.inStockOnly) andClauses.push({ currentQuantity: { gt: 0 } });
       if (query?.search) {
-        where.OR = [
-          { batchNumber: { contains: query.search, mode: 'insensitive' } },
-          { farmerName: { contains: query.search, mode: 'insensitive' } },
-        ];
+        andClauses.push({
+          OR: [
+            { batchNumber: { contains: query.search, mode: 'insensitive' } },
+            { farmerName: { contains: query.search, mode: 'insensitive' } },
+          ],
+        });
       }
 
-      return prisma.batch.findMany({
-        where,
+      const batches = await prisma.batch.findMany({
+        where: andClauses.length > 0 ? { AND: andClauses } : {},
         include: {
           purchase: true,
           batchEvents: { orderBy: { createdAt: 'desc' } },
+          _count: {
+            select: {
+              processingBatchItems: true,
+              processingRecords: true,
+              sales: true,
+            },
+          },
         },
         orderBy: { purchaseDate: 'desc' },
       });
+
+      return batches.map((b: any) => ({
+        ...b,
+        hasProcessingRecords:
+          (b._count?.processingBatchItems || 0) + (b._count?.processingRecords || 0) > 0,
+        hasSales: (b._count?.sales || 0) > 0,
+      }));
     }
 
     const store = dbManager.getRawStore();
     let list = [...store.batches];
 
+    if (!showArchived) {
+      list = list.filter((b) => !b.isArchived);
+    }
     if (query?.status) {
       list = list.filter((b) => b.processingStatus === query.status);
     }
@@ -56,7 +125,20 @@ export class InventoryService {
         .filter((e) => e.batchId === b.id)
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       const purchase = store.purchases.find((p) => p.id === b.purchaseId);
-      return { ...b, batchEvents: events, purchase };
+      const processingBatchItemsCount = (store.processingBatchItems || []).filter(
+        (i) => i.sourceBatchId === b.id
+      ).length;
+      const processingRecordsCount = (store.processingRecords || []).filter(
+        (r) => r.batchId === b.id
+      ).length;
+      const salesCount = (store.sales || []).filter((s) => s.batchId === b.id).length;
+      return {
+        ...b,
+        batchEvents: events,
+        purchase,
+        hasProcessingRecords: processingBatchItemsCount + processingRecordsCount > 0,
+        hasSales: salesCount > 0,
+      };
     });
   }
 
@@ -66,6 +148,10 @@ export class InventoryService {
         where: { id },
         include: {
           purchase: true,
+          processingBatchItems: {
+            include: { processingBatch: true },
+            orderBy: { createdAt: 'desc' },
+          },
           processingRecords: { orderBy: { processingDate: 'desc' } },
           sales: { orderBy: { saleDate: 'desc' } },
           batchEvents: { orderBy: { createdAt: 'desc' } },
@@ -78,6 +164,12 @@ export class InventoryService {
     if (!batch) return null;
 
     const purchase = store.purchases.find((p) => p.id === batch.purchaseId);
+    const processingBatchItems = (store.processingBatchItems || [])
+      .filter((i) => i.sourceBatchId === id)
+      .map((i) => ({
+        ...i,
+        processingBatch: (store.processingBatches || []).find((pb) => pb.id === i.processingBatchId) || null,
+      }));
     const processingRecords = store.processingRecords
       .filter((pr) => pr.batchId === id)
       .sort((a, b) => new Date(b.processingDate).getTime() - new Date(a.processingDate).getTime());
@@ -88,7 +180,7 @@ export class InventoryService {
       .filter((e) => e.batchId === id)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-    return { ...batch, purchase, processingRecords, sales, batchEvents };
+    return { ...batch, purchase, processingBatchItems, processingRecords, sales, batchEvents };
   }
 
   async updateStatus(
@@ -229,9 +321,25 @@ export class InventoryService {
 
   async getInventorySummary() {
     const batches = await this.getAll();
+    const activeProcessingBatches = dbManager.isUsingPrisma()
+      ? await prisma.processingBatch.findMany({ where: { status: { not: 'COMPLETED' } } })
+      : (dbManager.getRawStore().processingBatches || []).filter(
+          (pb) => pb.status !== 'COMPLETED'
+        );
+
     const totalBatches = batches.length;
-    const totalCurrentStock = batches.reduce((sum, b) => sum + (Number(b.currentQuantity) || 0), 0);
-    const totalInitialStock = batches.reduce((sum, b) => sum + (Number(b.initialQuantity) || 0), 0);
+    const batchCurrentStock = batches.reduce(
+      (sum, b) => sum + (Number(b.currentQuantity) || 0),
+      0
+    );
+    const inProcessingStock = activeProcessingBatches.reduce(
+      (sum, pb) => sum + (Number(pb.totalQuantity) || 0),
+      0
+    );
+    const totalCurrentStock = batchCurrentStock + inProcessingStock;
+    const totalInitialStock = batches
+      .filter((b) => !b.isProcessedOutput)
+      .reduce((sum, b) => sum + (Number(b.initialQuantity) || 0), 0);
 
     const statusCounts: Record<string, { count: number; totalQuantity: number }> = {};
     for (const b of batches) {
@@ -242,12 +350,126 @@ export class InventoryService {
       statusCounts[b.processingStatus].totalQuantity += Number(b.currentQuantity) || 0;
     }
 
+    for (const pb of activeProcessingBatches) {
+      const stageLabel = pb.currentStage === 'Created' ? 'In Processing' : pb.currentStage;
+      if (!statusCounts[stageLabel]) {
+        statusCounts[stageLabel] = { count: 0, totalQuantity: 0 };
+      }
+      statusCounts[stageLabel].count += 1;
+      statusCounts[stageLabel].totalQuantity += Number(pb.totalQuantity) || 0;
+    }
+
     return {
       totalBatches,
       totalCurrentStock,
       totalInitialStock,
+      inProcessingStock,
       statusCounts,
     };
+  }
+
+  async archive(id: string, data?: { reason?: string; recordedBy?: string }) {
+    const reason =
+      data?.reason?.trim() || 'Batch archived safely (processing history and financials preserved)';
+    const recordedBy = data?.recordedBy || 'Admin';
+
+    if (dbManager.isUsingPrisma()) {
+      const batch = await prisma.batch.findUnique({ where: { id } });
+      if (!batch) throw new Error('Batch not found');
+      if (batch.isArchived) {
+        throw new Error(`Batch ${batch.batchNumber} is already archived.`);
+      }
+
+      return prisma.$transaction(async (tx) => {
+        const updated = await tx.batch.update({
+          where: { id },
+          data: {
+            isArchived: true,
+            archivedAt: new Date(),
+            archivedBy: recordedBy,
+            archiveReason: reason,
+          },
+        });
+
+        await tx.batchEvent.create({
+          data: {
+            batchId: id,
+            eventType: 'ARCHIVED',
+            fromStatus: batch.processingStatus,
+            toStatus: batch.processingStatus,
+            description: `Batch ${batch.batchNumber} archived: ${reason}. All processing history & financial records preserved.`,
+            recordedBy,
+          },
+        });
+
+        return updated;
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.batches.findIndex((b) => b.id === id);
+    if (idx === -1) throw new Error('Batch not found');
+    const batch = store.batches[idx];
+    if (batch.isArchived) {
+      throw new Error(`Batch ${batch.batchNumber} is already archived.`);
+    }
+
+    store.batches[idx] = {
+      ...batch,
+      isArchived: true,
+      archivedAt: new Date().toISOString(),
+      archivedBy: recordedBy,
+      archiveReason: reason,
+      updatedAt: new Date().toISOString(),
+    };
+
+    store.batchEvents.push({
+      id: dbManager.generateId(),
+      batchId: id,
+      eventType: 'ARCHIVED',
+      fromStatus: batch.processingStatus,
+      toStatus: batch.processingStatus,
+      quantityChanged: 0,
+      description: `Batch ${batch.batchNumber} archived: ${reason}. All processing history & financial records preserved.`,
+      recordedBy,
+      createdAt: new Date().toISOString(),
+    });
+
+    dbManager.persist();
+    return store.batches[idx];
+  }
+
+  async delete(id: string) {
+    const deps = await this.getBatchDependencySummary(id);
+
+    if (deps.hasProcessingRecords) {
+      throw new BatchConflictError(
+        'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+      );
+    }
+    if (deps.hasSales) {
+      throw new BatchConflictError(
+        'This batch has sales records and cannot be deleted. You can archive this batch instead.'
+      );
+    }
+
+    if (dbManager.isUsingPrisma()) {
+      const batch = await prisma.batch.findUnique({ where: { id } });
+      if (!batch) throw new Error('Batch not found');
+
+      return prisma.$transaction(async (tx) => {
+        await tx.batchEvent.deleteMany({ where: { batchId: id } });
+        return tx.batch.delete({ where: { id } });
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.batches.findIndex((b) => b.id === id);
+    if (idx === -1) throw new Error('Batch not found');
+    const deleted = store.batches.splice(idx, 1)[0];
+    store.batchEvents = store.batchEvents.filter((e) => e.batchId !== id);
+    dbManager.persist();
+    return deleted;
   }
 }
 

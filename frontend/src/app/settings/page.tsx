@@ -10,6 +10,7 @@ import {
   PageHeader,
   Button,
   Input,
+  Select,
   LoadingState,
   AlertBanner,
 } from '@/components/ui';
@@ -70,6 +71,7 @@ export default function SettingsPage() {
         dateFormat: settings.dateFormat,
         defaultMalePudiRate: Number(settings.defaultMalePudiRate),
         defaultFemaleDailyWage: Number(settings.defaultFemaleDailyWage),
+        payrollWeekStartDay: settings.payrollWeekStartDay || 'MONDAY',
         processingRates: settings.processingRates,
         expenseCategories: settings.expenseCategories,
       });
@@ -213,7 +215,7 @@ export default function SettingsPage() {
                 These rates pre-fill forms automatically and can be adjusted anytime as seasonal market rates change.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6 pb-5 border-b border-[#E5E9E2]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 pb-5 border-b border-[#E5E9E2]">
                 <Input
                   label="Default Male Worker Rate Per Pudi (₹)"
                   type="number"
@@ -231,6 +233,21 @@ export default function SettingsPage() {
                   disabled={!isAdmin}
                   value={settings.defaultFemaleDailyWage ?? 380}
                   onChange={(e) => setSettings({ ...settings, defaultFemaleDailyWage: e.target.value })}
+                />
+                <Select
+                  label="Weekly Payroll Cycle Start Day"
+                  disabled={!isAdmin}
+                  value={settings.payrollWeekStartDay || 'MONDAY'}
+                  onChange={(e) => setSettings({ ...settings, payrollWeekStartDay: e.target.value })}
+                  options={[
+                    { value: 'MONDAY', label: 'Monday (Mon – Sun)' },
+                    { value: 'SUNDAY', label: 'Sunday (Sun – Sat)' },
+                    { value: 'SATURDAY', label: 'Saturday (Sat – Fri)' },
+                    { value: 'FRIDAY', label: 'Friday (Fri – Thu)' },
+                    { value: 'THURSDAY', label: 'Thursday (Thu – Wed)' },
+                    { value: 'WEDNESDAY', label: 'Wednesday (Wed – Tue)' },
+                    { value: 'TUESDAY', label: 'Tuesday (Tue – Mon)' },
+                  ]}
                 />
               </div>
 

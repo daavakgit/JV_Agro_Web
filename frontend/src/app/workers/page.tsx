@@ -18,11 +18,11 @@ import {
   AlertBanner,
   Badge,
   StatCard,
+  PaymentStatusBadge,
 } from '@/components/ui';
 import {
   Plus,
   Search,
-  Eye,
   Pencil,
   Trash2,
   HardHat,
@@ -31,9 +31,14 @@ import {
   Users,
   Settings2,
   Power,
+  ChevronRight,
+  Calendar,
+  Phone,
+  Wallet,
 } from 'lucide-react';
 
 type RateCalculationType = 'PER_MANI' | 'PER_DAY' | 'PER_COUNT' | 'CUSTOM';
+type DatePreset = 'ALL' | 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM';
 
 interface WorkTypeItem {
   id: string;
@@ -53,9 +58,19 @@ const RATE_CALCULATION_LABELS: Record<RateCalculationType, string> = {
   CUSTOM: 'Custom',
 };
 
+const DATE_PRESETS: { value: DatePreset; label: string }[] = [
+  { value: 'ALL', label: 'All Time' },
+  { value: 'TODAY', label: 'Today' },
+  { value: 'THIS_WEEK', label: 'This Week' },
+  { value: 'THIS_MONTH', label: 'This Month' },
+  { value: 'LAST_MONTH', label: 'Last Month' },
+  { value: 'CUSTOM', label: 'Custom Range' },
+];
+
 export default function WorkersPage() {
   const { isAdmin } = useAuth();
   const [workers, setWorkers] = useState<any[]>([]);
+  const [salarySummary, setSalarySummary] = useState<any>(null);
   const [workTypes, setWorkTypes] = useState<WorkTypeItem[]>([]);
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +78,11 @@ export default function WorkersPage() {
   const [typeFilter, setTypeFilter] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  // Top Salary Summary Date Filter
+  const [summaryPreset, setSummaryPreset] = useState<DatePreset>('ALL');
+  const [summaryStart, setSummaryStart] = useState('');
+  const [summaryEnd, setSummaryEnd] = useState(toInputDate());
 
   // Add/Edit Worker Modal
   const [formOpen, setFormOpen] = useState(false);
@@ -105,8 +125,13 @@ export default function WorkersPage() {
   // Manage Work Types Modal (Admin)
   const [manageTypesOpen, setManageTypesOpen] = useState(false);
 
-  // View Profile Modal
+  // Worker Details Popup / Modal
   const [viewing, setViewing] = useState<any>(null);
+  const [viewLoading, setViewLoading] = useState(false);
+  const [detailTab, setDetailTab] = useState<'workLogs' | 'additionalInfo'>('workLogs');
+  const [detailPreset, setDetailPreset] = useState<DatePreset>('ALL');
+  const [detailStart, setDetailStart] = useState('');
+  const [detailEnd, setDetailEnd] = useState(toInputDate());
 
   const fetchWorkTypes = async () => {
     try {
@@ -120,18 +145,45 @@ export default function WorkersPage() {
     }
   };
 
+  const fetchSalarySummary = async (
+    preset = summaryPreset,
+    sDate = summaryStart,
+    eDate = summaryEnd
+  ) => {
+    try {
+      const params: any = { datePreset: preset };
+      if (preset === 'CUSTOM' && sDate && eDate) {
+        params.startDate = sDate;
+        params.endDate = eDate;
+      }
+      const res = await api.get('/workers/salary-summary', { params });
+      setSalarySummary(res.data.data || null);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
   const fetchData = async () => {
     setLoading(true);
     try {
       const params: any = {};
       if (search) params.search = search;
       if (typeFilter) params.workerType = typeFilter;
-      const [wRes, sRes, wtRes] = await Promise.all([
+
+      const summaryParams: any = { datePreset: summaryPreset };
+      if (summaryPreset === 'CUSTOM' && summaryStart && summaryEnd) {
+        summaryParams.startDate = summaryStart;
+        summaryParams.endDate = summaryEnd;
+      }
+
+      const [wRes, sumRes, sRes, wtRes] = await Promise.all([
         api.get('/workers', { params }),
+        api.get('/workers/salary-summary', { params: summaryParams }),
         api.get('/settings'),
         api.get('/work-types'),
       ]);
       setWorkers(wRes.data.data || []);
+      setSalarySummary(sumRes.data.data || null);
       setSettings(sRes.data.data || null);
       setWorkTypes(wtRes.data.data || []);
     } catch (err) {
@@ -145,9 +197,47 @@ export default function WorkersPage() {
     fetchData();
   }, [typeFilter]);
 
+  useEffect(() => {
+    if (summaryPreset !== 'CUSTOM') {
+      fetchSalarySummary(summaryPreset, summaryStart, summaryEnd);
+    }
+  }, [summaryPreset]);
+
+  const fetchWorkerDetail = async (
+    workerId: string,
+    preset: DatePreset = detailPreset,
+    sDate: string = detailStart,
+    eDate: string = detailEnd
+  ) => {
+    setViewLoading(true);
+    try {
+      const params: any = { datePreset: preset };
+      if (preset === 'CUSTOM' && sDate && eDate) {
+        params.startDate = sDate;
+        params.endDate = eDate;
+      }
+      const res = await api.get(`/workers/${workerId}`, { params });
+      setViewing(res.data.data);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setViewLoading(false);
+    }
+  };
+
+  const openWorkerModal = (workerId: string, initialTab: 'workLogs' | 'additionalInfo' = 'workLogs') => {
+    setDetailTab(initialTab);
+    setDetailPreset('ALL');
+    setDetailStart('');
+    setDetailEnd(toInputDate());
+    setViewing({ id: workerId });
+    fetchWorkerDetail(workerId, 'ALL', '', toInputDate());
+  };
+
   const activeWorkTypes = workTypes.filter((wt) => wt.isActive !== false);
 
   const openAdd = () => {
+    setError('');
     setEditing(null);
     const defaultMale = settings?.defaultMalePudiRate ?? 5;
     setForm({
@@ -164,6 +254,7 @@ export default function WorkersPage() {
   };
 
   const openEdit = (w: any) => {
+    setError('');
     setEditing(w);
     setForm({
       name: w.name,
@@ -216,6 +307,9 @@ export default function WorkersPage() {
           notes: form.notes,
         });
         setSuccess('Worker profile updated.');
+        if (viewing && viewing.id === editing.id) {
+          await fetchWorkerDetail(editing.id);
+        }
       } else {
         await api.post('/workers', {
           name: form.name,
@@ -238,6 +332,7 @@ export default function WorkersPage() {
   };
 
   const openWorkLog = async (w: any) => {
+    setError('');
     const latestTypes = workTypes.length > 0 ? workTypes : await fetchWorkTypes();
     const active = latestTypes.filter((wt) => wt.isActive !== false);
     const preferredName = w.workerType === 'MALE' ? 'Pudi Kattudhal' : 'Urikkaradhu';
@@ -296,8 +391,12 @@ export default function WorkersPage() {
         notes: logForm.notes,
       });
       setSuccess(`Daily work record logged for ${logModal.name}.`);
+      const targetWorkerId = logModal.id;
       setLogModal(null);
-      fetchData();
+      await fetchData();
+      if (viewing && viewing.id === targetWorkerId) {
+        await fetchWorkerDetail(targetWorkerId);
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -353,7 +452,6 @@ export default function WorkersPage() {
         const res = await api.post('/work-types', payload);
         const created: WorkTypeItem = res.data.data;
         setWorkTypes((prev) => [...prev, created]);
-        // Immediately select newly created work type in Log Work modal without refreshing
         if (logModal) {
           setLogForm((prev) => ({
             ...prev,
@@ -411,20 +509,14 @@ export default function WorkersPage() {
     }
   };
 
-  const openViewProfile = async (id: string) => {
-    try {
-      const res = await api.get(`/workers/${id}`);
-      setViewing(res.data.data);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const handleDelete = async (w: any) => {
+  const handleDeleteWorker = async (w: any) => {
     if (!confirm(`Remove worker "${w.name}"?`)) return;
     try {
       await api.delete(`/workers/${w.id}`);
       setSuccess(`Worker "${w.name}" removed.`);
+      if (viewing && viewing.id === w.id) {
+        setViewing(null);
+      }
       fetchData();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -435,7 +527,8 @@ export default function WorkersPage() {
   const getUnitsInputLabel = () => {
     if (selectedLogWorkType && !selectedLogWorkType.isDefault) {
       if (selectedLogWorkType.rateCalculationType === 'PER_MANI') return 'Total Mani';
-      if (selectedLogWorkType.rateCalculationType === 'PER_DAY') return 'Working Days (e.g. 1 or 0.5)';
+      if (selectedLogWorkType.rateCalculationType === 'PER_DAY')
+        return 'Working Days (e.g. 1 or 0.5)';
       if (selectedLogWorkType.rateCalculationType === 'PER_COUNT') return 'Total Count';
       return 'Units / Quantity';
     }
@@ -444,15 +537,28 @@ export default function WorkersPage() {
       : 'Working Days (e.g. 1 or 0.5)';
   };
 
-  const maleCount = workers.filter((w) => w.workerType === 'MALE').length;
-  const femaleCount = workers.filter((w) => w.workerType === 'FEMALE').length;
-  const totalOutstandingAdv = workers.reduce((s, w) => s + (Number(w.outstandingAdvance) || 0), 0);
+  const getWageStructureLabel = (wageType?: string) => {
+    if (wageType === 'PUDI_COUNT') return 'Piece Rate (Per Pudi)';
+    if (wageType === 'DAILY_WAGE') return 'Daily Wage';
+    return 'Custom Rate';
+  };
+
+  const maleCount = salarySummary?.totalMaleWorkers ?? workers.filter((w) => w.workerType === 'MALE').length;
+  const femaleCount =
+    salarySummary?.totalFemaleWorkers ?? workers.filter((w) => w.workerType === 'FEMALE').length;
+  const totalWorkforce = salarySummary?.totalWorkforce ?? workers.length;
+  const totalOutstandingAdv =
+    salarySummary?.totalOutstandingAdvance ??
+    workers.reduce((s, w) => s + (Number(w.outstandingAdvance) || 0), 0);
+
+  const maleSal = salarySummary?.maleSalary || { earned: 0, paid: 0, pending: 0, advanceAdjusted: 0, totalUnits: 0 };
+  const femaleSal = salarySummary?.femaleSalary || { earned: 0, paid: 0, pending: 0, advanceAdjusted: 0, totalUnits: 0 };
 
   return (
-    <AppLayout pageTitle="Worker Management">
+    <AppLayout pageTitle="Workforce & Daily Attendance">
       <PageHeader
         title="Workforce & Daily Attendance"
-        description="Manage male (pudi piece-rate) and female (daily wage) workers, configurable rates, and daily work logs."
+        description="View workforce directory, log daily piece-rate or daily-wage attendance, and inspect per-worker salary summaries."
         actions={
           <>
             {isAdmin && (
@@ -475,17 +581,167 @@ export default function WorkersPage() {
         }
       />
 
-      {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
-      {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />}
+      {error && !formOpen && !logModal && (
+        <AlertBanner type="error" message={error} onDismiss={() => setError('')} />
+      )}
+      {success && (
+        <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />
+      )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
-        <StatCard title="Total Workforce" value={workers.length} icon={Users} accent="dark" />
-        <StatCard title="Male Workers (Pudi)" value={maleCount} icon={HardHat} accent="green" />
-        <StatCard title="Female Workers (Daily)" value={femaleCount} icon={HardHat} accent="gold" />
-        <StatCard title="Total Advance Balance" value={formatCurrency(totalOutstandingAdv)} icon={HandCoins} accent="red" />
+      {/* Salary Summary Date Filter */}
+      <Card className="p-4 mb-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#245C3A] flex items-center gap-1.5 mb-2">
+              <Calendar className="w-3.5 h-3.5" />
+              Salary Summary Period (Calculated from Saved Work Logs)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {DATE_PRESETS.map((p) => (
+                <button
+                  key={p.value}
+                  onClick={() => setSummaryPreset(p.value)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                    summaryPreset === p.value
+                      ? 'bg-[#245C3A] text-white border-[#173F2A]'
+                      : 'bg-[#F8F7F0] text-[#7A857D] border-[#E5E9E2] hover:text-[#202B24]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {summaryPreset === 'CUSTOM' && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Input
+                label="From"
+                type="date"
+                value={summaryStart}
+                onChange={(e) => setSummaryStart(e.target.value)}
+                className="w-40"
+              />
+              <Input
+                label="To"
+                type="date"
+                value={summaryEnd}
+                onChange={(e) => setSummaryEnd(e.target.value)}
+                className="w-40"
+              />
+              <Button
+                size="sm"
+                onClick={() => fetchSalarySummary('CUSTOM', summaryStart, summaryEnd)}
+              >
+                Apply
+              </Button>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Top Workforce & Salary Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+        <StatCard
+          title="Total Workforce"
+          value={totalWorkforce}
+          subtitle="Enrolled workers"
+          icon={Users}
+          accent="dark"
+        />
+        <StatCard
+          title="Total Male Workers"
+          value={maleCount}
+          subtitle="Piece-rate wage system"
+          icon={HardHat}
+          accent="green"
+        />
+        <StatCard
+          title="Total Female Workers"
+          value={femaleCount}
+          subtitle="Daily-wage system"
+          icon={HardHat}
+          accent="gold"
+        />
+        <StatCard
+          title="Total Outstanding Advance"
+          value={formatCurrency(totalOutstandingAdv)}
+          subtitle="Recoverable advance balance"
+          icon={HandCoins}
+          accent="red"
+        />
       </div>
 
-      {/* Filters */}
+      {/* Male & Female Salary Breakdown Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+        <Card className="p-5">
+          <div className="flex items-start justify-between gap-4 mb-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#245C3A]">
+                Total Male Salary (Piece-Rate Logs)
+              </p>
+              <p className="text-2xl font-bold text-[#202B24] mt-1">
+                {formatCurrency(maleSal.earned)}
+              </p>
+              <p className="text-xs text-[#7A857D] mt-0.5">
+                From {formatNumber(maleSal.totalUnits)} logged units across {maleCount} male worker(s)
+              </p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#245C3A]/10 text-[#245C3A]">
+              <Wallet className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#E5E9E2] text-xs">
+            <div>
+              <p className="text-[#7A857D]">Earned Salary</p>
+              <p className="font-bold text-[#202B24] mt-0.5">{formatCurrency(maleSal.earned)}</p>
+            </div>
+            <div>
+              <p className="text-[#7A857D]">Paid Salary</p>
+              <p className="font-bold text-emerald-700 mt-0.5">{formatCurrency(maleSal.paid)}</p>
+            </div>
+            <div>
+              <p className="text-[#7A857D]">Pending Salary</p>
+              <p className="font-bold text-red-700 mt-0.5">{formatCurrency(maleSal.pending)}</p>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-start justify-between gap-4 mb-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#9B7523]">
+                Total Female Salary (Daily-Wage Logs)
+              </p>
+              <p className="text-2xl font-bold text-[#202B24] mt-1">
+                {formatCurrency(femaleSal.earned)}
+              </p>
+              <p className="text-xs text-[#7A857D] mt-0.5">
+                From {formatNumber(femaleSal.totalUnits)} logged days across {femaleCount} female worker(s)
+              </p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-[#D4A84B]/15 text-[#9B7523]">
+              <Wallet className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#E5E9E2] text-xs">
+            <div>
+              <p className="text-[#7A857D]">Earned Salary</p>
+              <p className="font-bold text-[#202B24] mt-0.5">{formatCurrency(femaleSal.earned)}</p>
+            </div>
+            <div>
+              <p className="text-[#7A857D]">Paid Salary</p>
+              <p className="font-bold text-emerald-700 mt-0.5">{formatCurrency(femaleSal.paid)}</p>
+            </div>
+            <div>
+              <p className="text-[#7A857D]">Pending Salary</p>
+              <p className="font-bold text-red-700 mt-0.5">{formatCurrency(femaleSal.pending)}</p>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* Search & Category Filter */}
       <Card className="p-4 mb-6">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
@@ -509,11 +765,13 @@ export default function WorkersPage() {
             <option value="FEMALE">Female Workers</option>
             <option value="OTHER">Other</option>
           </select>
-          <Button variant="secondary" onClick={fetchData}>Search</Button>
+          <Button variant="secondary" onClick={fetchData}>
+            Search
+          </Button>
         </div>
       </Card>
 
-      {/* Workers Table */}
+      {/* Simplified Minimal Worker List Table */}
       <Card className="overflow-hidden">
         {loading ? (
           <LoadingState message="Loading workers..." />
@@ -521,65 +779,72 @@ export default function WorkersPage() {
           <EmptyState
             title="No workers enrolled"
             description="Add your male and female processing workers to track daily work and weekly salaries."
-            action={<Button onClick={openAdd}><Plus className="w-4 h-4" /> Add Worker</Button>}
+            action={
+              <Button onClick={openAdd}>
+                <Plus className="w-4 h-4" /> Add Worker
+              </Button>
+            }
           />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
                 <tr>
-                  <th className="text-left px-4 py-3.5 font-semibold">Worker Name</th>
-                  <th className="text-left px-4 py-3.5 font-semibold">Phone</th>
-                  <th className="text-left px-4 py-3.5 font-semibold">Category</th>
-                  <th className="text-left px-4 py-3.5 font-semibold">Wage Structure</th>
-                  <th className="text-right px-4 py-3.5 font-semibold">Rate</th>
-                  <th className="text-right px-4 py-3.5 font-semibold">Outstanding Advance</th>
-                  <th className="text-center px-4 py-3.5 font-semibold">Status</th>
-                  <th className="text-center px-4 py-3.5 font-semibold">Actions</th>
+                  <th className="text-left px-6 py-3.5 font-semibold">Worker Name</th>
+                  <th className="text-left px-6 py-3.5 font-semibold">Category</th>
+                  <th className="text-right px-6 py-3.5 font-semibold">Outstanding Advance</th>
+                  <th className="text-right px-6 py-3.5 font-semibold">Advance History &amp; Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E9E2]">
                 {workers.map((w) => (
-                  <tr key={w.id} className="hover:bg-[#F8F7F0]/60">
-                    <td className="px-4 py-3.5 font-semibold text-[#202B24]">{w.name}</td>
-                    <td className="px-4 py-3.5 text-[#7A857D] whitespace-nowrap">{w.phone}</td>
-                    <td className="px-4 py-3.5">
-                      <Badge variant={w.workerType === 'MALE' ? 'green' : 'gold'}>{w.workerType}</Badge>
+                  <tr
+                    key={w.id}
+                    onClick={() => openWorkerModal(w.id)}
+                    className="hover:bg-[#245C3A]/5 cursor-pointer transition-colors group"
+                  >
+                    <td className="px-6 py-4 font-semibold text-[#202B24] group-hover:text-[#245C3A] transition-colors">
+                      {w.name}
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-[#7A857D]">
-                      {w.wageCalculationType === 'PUDI_COUNT'
-                        ? 'Per Pudi Piece Rate'
-                        : w.wageCalculationType === 'DAILY_WAGE'
-                        ? 'Daily Wage'
-                        : 'Custom'}
+                    <td className="px-6 py-4">
+                      <Badge
+                        variant={
+                          w.workerType === 'MALE'
+                            ? 'green'
+                            : w.workerType === 'FEMALE'
+                            ? 'gold'
+                            : 'neutral'
+                        }
+                      >
+                        {w.workerType}
+                      </Badge>
                     </td>
-                    <td className="px-4 py-3.5 text-right font-semibold">
-                      {formatCurrency(w.defaultRate)}
-                      <span className="text-[11px] font-normal text-[#7A857D]">
-                        {w.wageCalculationType === 'PUDI_COUNT' ? ' /pudi' : ' /day'}
+                    <td className="px-6 py-4 text-right font-bold">
+                      <span
+                        className={
+                          Number(w.outstandingAdvance) > 0 ? 'text-red-700' : 'text-emerald-700'
+                        }
+                      >
+                        {formatCurrency(w.outstandingAdvance || 0)}
                       </span>
                     </td>
-                    <td className="px-4 py-3.5 text-right font-bold text-red-700">
-                      {w.outstandingAdvance > 0 ? formatCurrency(w.outstandingAdvance) : '₹0'}
-                    </td>
-                    <td className="px-4 py-3.5 text-center">
-                      <Badge variant={w.status === 'ACTIVE' ? 'success' : 'neutral'}>{w.status}</Badge>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <Button size="sm" variant="outline" onClick={() => openWorkLog(w)} title="Log Daily Work / Attendance">
-                          <ClipboardList className="w-3.5 h-3.5" />
-                          Work Log
-                        </Button>
-                        <button onClick={() => openViewProfile(w.id)} className="p-1.5 rounded-lg text-[#245C3A] hover:bg-[#245C3A]/10" title="View History">
-                          <Eye className="w-4 h-4" />
+                    <td className="px-6 py-4 text-right">
+                      <div className="inline-flex items-center justify-end gap-3">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openWorkerModal(w.id, 'additionalInfo');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#9B7523] bg-[#D4A84B]/15 hover:bg-[#D4A84B]/25 transition-colors"
+                        >
+                          <HandCoins className="w-3.5 h-3.5" />
+                          Advance History
                         </button>
-                        <button onClick={() => openEdit(w)} className="p-1.5 rounded-lg text-[#7A857D] hover:bg-[#F8F7F0]" title="Edit">
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button onClick={() => handleDelete(w)} className="p-1.5 rounded-lg text-red-600 hover:bg-red-50" title="Delete">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#7A857D] group-hover:text-[#245C3A] transition-colors">
+                          <span className="hidden sm:inline">View Details</span>
+                          <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                        </span>
                       </div>
                     </td>
                   </tr>
@@ -589,6 +854,450 @@ export default function WorkersPage() {
           </div>
         )}
       </Card>
+
+      {/* Worker Details Large Popup / Modal */}
+      <Modal
+        isOpen={!!viewing}
+        onClose={() => setViewing(null)}
+        title={viewing?.name || 'Worker Details'}
+        subtitle={
+          viewing?.workerType
+            ? `${viewing.workerType} • ${getWageStructureLabel(viewing.wageCalculationType)} • ${formatCurrency(
+                viewing.defaultRate
+              )}${viewing.wageCalculationType === 'PUDI_COUNT' ? '/pudi' : '/day'}`
+            : ''
+        }
+        size="xl"
+      >
+        {viewLoading && !viewing?.name ? (
+          <LoadingState message="Loading selected worker records..." />
+        ) : viewing ? (
+          <div className="space-y-5">
+            {/* Worker Profile Header & Quick Actions */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 text-xs flex-1">
+                <div>
+                  <span className="text-[#7A857D] block">Phone</span>
+                  <span className="font-semibold text-[#202B24] inline-flex items-center gap-1 mt-0.5">
+                    <Phone className="w-3 h-3 text-[#7A857D]" />
+                    {viewing.phone || '-'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[#7A857D] block">Category &amp; Status</span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <Badge variant={viewing.workerType === 'MALE' ? 'green' : 'gold'}>
+                      {viewing.workerType}
+                    </Badge>
+                    <Badge variant={viewing.status === 'ACTIVE' ? 'success' : 'neutral'}>
+                      {viewing.status}
+                    </Badge>
+                  </div>
+                </div>
+                <div>
+                  <span className="text-[#7A857D] block">Outstanding Advance</span>
+                  <span className="font-bold text-red-700 text-sm block mt-0.5">
+                    {formatCurrency(viewing.outstandingAdvance || 0)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[#7A857D] block">Joining Date</span>
+                  <span className="font-semibold text-[#202B24] block mt-0.5">
+                    {formatDate(viewing.joiningDate)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button size="sm" onClick={() => openWorkLog(viewing)}>
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  Log Work / Attendance
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => openEdit(viewing)}>
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => handleDeleteWorker(viewing)}
+                  className="text-red-600 hover:bg-red-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Modal Tabs */}
+            <div className="flex items-center gap-2 border-b border-[#E5E9E2]">
+              <button
+                type="button"
+                onClick={() => setDetailTab('workLogs')}
+                className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+                  detailTab === 'workLogs'
+                    ? 'border-[#245C3A] text-[#245C3A]'
+                    : 'border-transparent text-[#7A857D] hover:text-[#202B24]'
+                }`}
+              >
+                Work Logs ({viewing.workLogs?.length || 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailTab('additionalInfo')}
+                className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+                  detailTab === 'additionalInfo'
+                    ? 'border-[#245C3A] text-[#245C3A]'
+                    : 'border-transparent text-[#7A857D] hover:text-[#202B24]'
+                }`}
+              >
+                Additional Info
+              </button>
+            </div>
+
+            {/* TAB 1: WORK LOG HISTORY */}
+            {detailTab === 'workLogs' && (
+              <div className="space-y-4">
+                {/* Date Range Filter inside Modal */}
+                <div className="flex flex-wrap items-end justify-between gap-3 bg-[#F8F7F0]/70 p-3 rounded-xl border border-[#E5E9E2]">
+                  <div className="flex flex-wrap gap-1.5">
+                    {DATE_PRESETS.map((p) => (
+                      <button
+                        key={p.value}
+                        type="button"
+                        onClick={() => {
+                          setDetailPreset(p.value);
+                          if (p.value !== 'CUSTOM') {
+                            fetchWorkerDetail(viewing.id, p.value, detailStart, detailEnd);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                          detailPreset === p.value
+                            ? 'bg-[#245C3A] text-white border-[#173F2A]'
+                            : 'bg-white text-[#7A857D] border-[#E5E9E2] hover:text-[#202B24]'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {detailPreset === 'CUSTOM' && (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <Input
+                        label="From"
+                        type="date"
+                        value={detailStart}
+                        onChange={(e) => setDetailStart(e.target.value)}
+                        className="w-36"
+                      />
+                      <Input
+                        label="To"
+                        type="date"
+                        value={detailEnd}
+                        onChange={(e) => setDetailEnd(e.target.value)}
+                        className="w-36"
+                      />
+                      <Button
+                        size="sm"
+                        type="button"
+                        onClick={() =>
+                          fetchWorkerDetail(viewing.id, 'CUSTOM', detailStart, detailEnd)
+                        }
+                      >
+                        Apply
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Selected Worker Filtered Summary */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div className="p-3 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
+                    <p className="text-[11px] uppercase text-[#7A857D] font-semibold">
+                      Total Work Days
+                    </p>
+                    <p className="text-lg font-bold text-[#202B24] mt-0.5">
+                      {viewing.summary?.totalWorkDays ?? 0}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
+                    <p className="text-[11px] uppercase text-[#7A857D] font-semibold">
+                      Total Qty / Units
+                    </p>
+                    <p className="text-lg font-bold text-[#202B24] mt-0.5">
+                      {formatNumber(viewing.summary?.totalUnits ?? 0)}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
+                    <p className="text-[11px] uppercase text-[#245C3A] font-semibold">
+                      Total Earned
+                    </p>
+                    <p className="text-lg font-bold text-[#245C3A] mt-0.5">
+                      {formatCurrency(viewing.summary?.earned ?? 0)}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <p className="text-[11px] uppercase text-emerald-700 font-semibold">
+                      Total Paid
+                    </p>
+                    <p className="text-lg font-bold text-emerald-800 mt-0.5">
+                      {formatCurrency(viewing.summary?.paid ?? 0)}
+                    </p>
+                    {(viewing.summary?.advanceAdjusted ?? 0) > 0 && (
+                      <p className="text-[10px] text-emerald-700">
+                        +{formatCurrency(viewing.summary.advanceAdjusted)} adv. offset
+                      </p>
+                    )}
+                  </div>
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200">
+                    <p className="text-[11px] uppercase text-red-700 font-semibold">
+                      Pending Balance
+                    </p>
+                    <p className="text-lg font-bold text-red-800 mt-0.5">
+                      {formatCurrency(viewing.summary?.pending ?? 0)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Selected Worker Work Log History Table */}
+                {viewLoading ? (
+                  <LoadingState message="Refreshing filtered work logs..." />
+                ) : !viewing.workLogs?.length ? (
+                  <div className="p-8 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] text-center text-sm text-[#7A857D]">
+                    No work logs found for {viewing.name} in the selected date range.
+                  </div>
+                ) : (
+                  <div className="border border-[#E5E9E2] rounded-xl overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-[#F8F7F0] text-[#7A857D] uppercase border-b border-[#E5E9E2]">
+                        <tr>
+                          <th className="text-left px-3.5 py-2.5 font-semibold">Work Date</th>
+                          <th className="text-left px-3.5 py-2.5 font-semibold">
+                            Processing Work Type
+                          </th>
+                          <th className="text-right px-3.5 py-2.5 font-semibold">
+                            Quantity / Units
+                          </th>
+                          <th className="text-right px-3.5 py-2.5 font-semibold">Rate</th>
+                          <th className="text-right px-3.5 py-2.5 font-semibold">
+                            Total Salary
+                          </th>
+                          <th className="text-left px-3.5 py-2.5 font-semibold">Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E9E2]">
+                        {viewing.workLogs.map((l: any) => (
+                          <tr key={l.id} className="hover:bg-[#F8F7F0]/50">
+                            <td className="px-3.5 py-2.5 whitespace-nowrap text-[#202B24]">
+                              {formatDate(l.date)}
+                            </td>
+                            <td className="px-3.5 py-2.5 font-medium text-[#245C3A]">
+                              {l.workType}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-medium">
+                              {formatNumber(l.unitsCount)}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right">
+                              {formatCurrency(l.rateApplied)}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-bold text-[#202B24]">
+                              {formatCurrency(l.totalEarnings)}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-[#7A857D] max-w-[200px] truncate">
+                              {l.notes || '-'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: ADDITIONAL INFO (Profile & Advance History) */}
+            {detailTab === 'additionalInfo' && (
+              <div className="space-y-5">
+                <div className="p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                  <div>
+                    <p className="text-[#7A857D]">Worker Name</p>
+                    <p className="font-bold text-[#202B24] mt-0.5">{viewing.name}</p>
+                  </div>
+                  <div>
+                    <p className="text-[#7A857D]">Phone Number</p>
+                    <p className="font-bold text-[#202B24] mt-0.5">{viewing.phone}</p>
+                  </div>
+                  <div>
+                    <p className="text-[#7A857D]">Wage Structure</p>
+                    <p className="font-bold text-[#202B24] mt-0.5">
+                      {getWageStructureLabel(viewing.wageCalculationType)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[#7A857D]">Default Wage Rate</p>
+                    <p className="font-bold text-[#245C3A] mt-0.5">
+                      {formatCurrency(viewing.defaultRate)}
+                      {viewing.wageCalculationType === 'PUDI_COUNT' ? ' /pudi' : ' /day'}
+                    </p>
+                  </div>
+                  {viewing.notes && (
+                    <div className="sm:col-span-2 lg:col-span-4 pt-2 border-t border-[#E5E9E2]">
+                      <p className="text-[#7A857D]">Notes</p>
+                      <p className="text-[#202B24] mt-0.5">{viewing.notes}</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Advance History */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <h4 className="text-sm font-bold text-[#202B24]">
+                      Advance History ({viewing.advances?.length || 0})
+                    </h4>
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="text-[#7A857D]">
+                        Issued:{' '}
+                        <strong className="text-[#9B7523]">
+                          {formatCurrency(
+                            (viewing.advances || []).reduce(
+                              (sum: number, a: any) => sum + (Number(a.amount) || 0),
+                              0
+                            )
+                          )}
+                        </strong>
+                      </span>
+                      <span className="text-[#7A857D]">
+                        Recovered:{' '}
+                        <strong className="text-emerald-700">
+                          {formatCurrency(
+                            (viewing.weeklySalaries || []).reduce(
+                              (sum: number, s: any) => sum + (Number(s.advanceDeduction) || 0),
+                              0
+                            )
+                          )}
+                        </strong>
+                      </span>
+                      <span className="text-[#7A857D]">
+                        Outstanding:{' '}
+                        <strong className="text-red-700">
+                          {formatCurrency(viewing.outstandingAdvance || 0)}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  {!viewing.advances?.length ? (
+                    <p className="text-xs text-[#7A857D] bg-[#F8F7F0] p-4 rounded-xl border border-[#E5E9E2]">
+                      No advance disbursements recorded for this worker.
+                    </p>
+                  ) : (
+                    <div className="border border-[#E5E9E2] rounded-xl overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-[#F8F7F0] text-[#7A857D] uppercase border-b border-[#E5E9E2]">
+                          <tr>
+                            <th className="text-left px-3.5 py-2.5">Ref #</th>
+                            <th className="text-left px-3.5 py-2.5">Date</th>
+                            <th className="text-right px-3.5 py-2.5">Issued</th>
+                            <th className="text-right px-3.5 py-2.5">Unrecovered</th>
+                            <th className="text-left px-3.5 py-2.5">Status</th>
+                            <th className="text-left px-3.5 py-2.5">Method</th>
+                            <th className="text-left px-3.5 py-2.5">Reason / Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E5E9E2]">
+                          {viewing.advances.map((a: any) => (
+                            <tr key={a.id}>
+                              <td className="px-3.5 py-2.5 font-mono font-bold text-[#245C3A]">
+                                {a.advanceNumber}
+                              </td>
+                              <td className="px-3.5 py-2.5">{formatDate(a.date)}</td>
+                              <td className="px-3.5 py-2.5 text-right font-bold text-[#9B7523]">
+                                {formatCurrency(a.amount)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-semibold text-red-700">
+                                {formatCurrency(a.remainingAmount ?? a.amount)}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <Badge
+                                  variant={
+                                    a.status === 'SETTLED'
+                                      ? 'success'
+                                      : a.status === 'PARTIAL'
+                                      ? 'gold'
+                                      : 'danger'
+                                  }
+                                >
+                                  {a.status === 'PENDING_DEDUCTION' ? 'OUTSTANDING' : a.status}
+                                </Badge>
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <Badge variant="neutral">{a.paymentMethod}</Badge>
+                              </td>
+                              <td className="px-3.5 py-2.5 text-[#7A857D]">
+                                {a.reason || a.notes || '-'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Salary Statements History */}
+                <div>
+                  <h4 className="text-sm font-bold text-[#202B24] mb-2">
+                    Salary Statements ({viewing.weeklySalaries?.length || 0})
+                  </h4>
+                  {!viewing.weeklySalaries?.length ? (
+                    <p className="text-xs text-[#7A857D] bg-[#F8F7F0] p-4 rounded-xl border border-[#E5E9E2]">
+                      No weekly salary statements issued yet.
+                    </p>
+                  ) : (
+                    <div className="border border-[#E5E9E2] rounded-xl overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-[#F8F7F0] text-[#7A857D] uppercase border-b border-[#E5E9E2]">
+                          <tr>
+                            <th className="text-left px-3.5 py-2.5">Slip #</th>
+                            <th className="text-left px-3.5 py-2.5">Period</th>
+                            <th className="text-right px-3.5 py-2.5">Gross</th>
+                            <th className="text-right px-3.5 py-2.5">Adv. Deducted</th>
+                            <th className="text-right px-3.5 py-2.5">Paid</th>
+                            <th className="text-center px-3.5 py-2.5">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E5E9E2]">
+                          {viewing.weeklySalaries.map((s: any) => (
+                            <tr key={s.id}>
+                              <td className="px-3.5 py-2.5 font-mono font-bold text-[#245C3A]">
+                                {s.salaryNumber}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                {formatDate(s.weekStartDate)} – {formatDate(s.weekEndDate)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right">
+                                {formatCurrency(s.grossSalary)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right text-[#9B7523]">
+                                -{formatCurrency(s.advanceDeduction)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-bold text-emerald-700">
+                                {formatCurrency(s.amountPaid)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-center">
+                                <PaymentStatusBadge status={s.paymentStatus} />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Modal>
 
       {/* Add / Edit Worker Modal */}
       <Modal
@@ -641,7 +1350,11 @@ export default function WorkersPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label={form.wageCalculationType === 'PUDI_COUNT' ? 'Rate Per Pudi (₹)' : 'Daily Wage Rate (₹)'}
+              label={
+                form.wageCalculationType === 'PUDI_COUNT'
+                  ? 'Rate Per Pudi (₹)'
+                  : 'Daily Wage Rate (₹)'
+              }
               type="number"
               step="0.01"
               min="0"
@@ -678,8 +1391,12 @@ export default function WorkersPage() {
           />
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E9E2]">
-            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
-            <Button type="submit" loading={submitting}>{editing ? 'Save Changes' : 'Enroll Worker'}</Button>
+            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={submitting}>
+              {editing ? 'Save Changes' : 'Enroll Worker'}
+            </Button>
           </div>
         </form>
       </Modal>
@@ -772,9 +1489,13 @@ export default function WorkersPage() {
                   </>
                 )}
               </select>
-              {selectedLogWorkType && !selectedLogWorkType.isDefault && selectedLogWorkType.description && (
-                <p className="mt-1 text-[11px] text-[#7A857D]">{selectedLogWorkType.description}</p>
-              )}
+              {selectedLogWorkType &&
+                !selectedLogWorkType.isDefault &&
+                selectedLogWorkType.description && (
+                  <p className="mt-1 text-[11px] text-[#7A857D]">
+                    {selectedLogWorkType.description}
+                  </p>
+                )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -798,16 +1519,29 @@ export default function WorkersPage() {
               />
             </div>
 
+            <Input
+              label="Notes (Optional)"
+              value={logForm.notes}
+              onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })}
+              placeholder="Shift notes or remarks..."
+            />
+
             <div className="p-3.5 rounded-xl bg-[#245C3A]/10 border border-[#245C3A]/20 flex justify-between items-center">
               <span className="text-xs font-semibold text-[#173F2A]">Calculated Earnings</span>
               <span className="text-lg font-bold text-[#173F2A]">
-                {formatCurrency((Number(logForm.unitsCount) || 0) * (Number(logForm.rateApplied) || 0))}
+                {formatCurrency(
+                  (Number(logForm.unitsCount) || 0) * (Number(logForm.rateApplied) || 0)
+                )}
               </span>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setLogModal(null)}>Cancel</Button>
-              <Button type="submit" loading={submitting} disabled={!logForm.workType}>Save Work Log</Button>
+              <Button type="button" variant="secondary" onClick={() => setLogModal(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={submitting} disabled={!logForm.workType}>
+                Save Work Log
+              </Button>
             </div>
           </form>
         )}
@@ -827,7 +1561,11 @@ export default function WorkersPage() {
       >
         <form onSubmit={handleSaveWorkType} className="space-y-4">
           {workTypeError && (
-            <AlertBanner type="error" message={workTypeError} onDismiss={() => setWorkTypeError('')} />
+            <AlertBanner
+              type="error"
+              message={workTypeError}
+              onDismiss={() => setWorkTypeError('')}
+            />
           )}
 
           <Input
@@ -900,7 +1638,8 @@ export default function WorkersPage() {
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <p className="text-xs text-[#7A857D]">
-              Used work types cannot be deleted to protect historical payroll records—use Deactivate instead.
+              Used work types cannot be deleted to protect historical payroll records—use Deactivate
+              instead.
             </p>
             <Button size="sm" onClick={openAddWorkType}>
               <Plus className="w-3.5 h-3.5" />
@@ -1004,66 +1743,6 @@ export default function WorkersPage() {
             </table>
           </div>
         </div>
-      </Modal>
-
-      {/* View Worker Details & History Modal */}
-      <Modal
-        isOpen={!!viewing}
-        onClose={() => setViewing(null)}
-        title={viewing?.name || 'Worker Profile'}
-        subtitle={viewing ? `${viewing.workerType} • ${viewing.phone} • Rate: ${formatCurrency(viewing.defaultRate)}` : ''}
-        size="lg"
-      >
-        {viewing && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-3 gap-3 text-center">
-              <div className="p-3 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
-                <p className="text-[11px] uppercase text-[#7A857D]">Work Logs</p>
-                <p className="text-lg font-bold text-[#202B24]">{viewing.workLogs?.length || 0}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
-                <p className="text-[11px] uppercase text-[#7A857D]">Salaries Issued</p>
-                <p className="text-lg font-bold text-[#202B24]">{viewing.weeklySalaries?.length || 0}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200">
-                <p className="text-[11px] uppercase text-red-700">Outstanding Advance</p>
-                <p className="text-lg font-bold text-red-700">{formatCurrency(viewing.outstandingAdvance)}</p>
-              </div>
-            </div>
-
-            <div>
-              <h4 className="text-sm font-bold text-[#202B24] mb-2">Recent Work / Attendance Logs</h4>
-              {!viewing.workLogs?.length ? (
-                <p className="text-xs text-[#7A857D] bg-[#F8F7F0] p-3 rounded-lg">No work logs recorded yet.</p>
-              ) : (
-                <div className="border border-[#E5E9E2] rounded-xl overflow-hidden">
-                  <table className="w-full text-xs">
-                    <thead className="bg-[#F8F7F0] text-[#7A857D] uppercase">
-                      <tr>
-                        <th className="text-left px-3 py-2">Date</th>
-                        <th className="text-left px-3 py-2">Work</th>
-                        <th className="text-right px-3 py-2">Units / Days</th>
-                        <th className="text-right px-3 py-2">Rate</th>
-                        <th className="text-right px-3 py-2">Earnings</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5E9E2]">
-                      {viewing.workLogs.slice(0, 10).map((l: any) => (
-                        <tr key={l.id}>
-                          <td className="px-3 py-2">{formatDate(l.date)}</td>
-                          <td className="px-3 py-2">{l.workType}</td>
-                          <td className="px-3 py-2 text-right">{formatNumber(l.unitsCount)}</td>
-                          <td className="px-3 py-2 text-right">{formatCurrency(l.rateApplied)}</td>
-                          <td className="px-3 py-2 text-right font-semibold">{formatCurrency(l.totalEarnings)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
       </Modal>
     </AppLayout>
   );

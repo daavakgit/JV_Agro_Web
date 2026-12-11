@@ -39,32 +39,39 @@
 ## 4. Tobacco Purchases (`/api/purchases`) — Permission: `purchases`
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/purchases?farmerId=&paymentStatus=&startDate=&endDate=&search=` | List tobacco purchases. |
+| `GET` | `/purchases?farmerId=&paymentStatus=&startDate=&endDate=&search=&includeArchived=` | List tobacco purchases (`hasProcessingRecords` flag, excludes archived by default). |
 | `GET` | `/purchases/:id` | Get purchase details & linked warehouse batch. |
-| `POST` | `/purchases` | Record purchase (`purchaseAmount = qty * rate`, `totalCost = purchaseAmount + transport + truck + other`). Auto-creates Inventory Batch & auto-synced Expense. |
+| `POST` | `/purchases` | Record purchase (`purchaseAmount = qty * rate`, `totalCost = purchaseAmount + truck + labour + other`). Auto-creates Inventory Batch & auto-synced Expense. |
 | `PUT` | `/purchases/:id` | Update payment amount / status / notes. |
-| `DELETE` | `/purchases/:id` | Remove purchase record. |
+| `POST` | `/purchases/:id/archive` | Safely archive purchase and linked inventory batch while preserving all processing history and financial records. |
+| `DELETE` | `/purchases/:id` | Delete purchase and unused batch (returns `409 Conflict` if linked batch has processing or sales records). |
 
 ---
 
 ## 5. Inventory Batches (`/api/inventory`) — Permission: `inventory`
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/inventory?status=&warehouseLocation=&search=&inStockOnly=` | List batches. |
+| `GET` | `/inventory?status=&warehouseLocation=&search=&inStockOnly=&includeArchived=` | List batches (`hasProcessingRecords` flag, excludes archived by default). |
 | `GET` | `/inventory/summary` | Stock totals & breakdown by processing status. |
-| `GET` | `/inventory/:id` | Batch profile with complete audit `batchEvents`, processing records, and sales. |
+| `GET` | `/inventory/:id` | Batch profile with complete audit `batchEvents`, `processingBatchItems`, processing records, and sales (accessible even when archived). |
 | `PATCH` | `/inventory/:id/status` | Transition batch to any lifecycle stage (skipping allowed) with audit log. |
 | `POST` | `/inventory/:id/adjust` | Adjust batch quantity safely (blocks negative stock) with mandatory audit reason. |
+| `POST` | `/inventory/:id/archive` | Safely archive batch while preserving all processing history, inventory movements, and financials. |
+| `DELETE` | `/inventory/:id` | Delete unused batch (returns `409 Conflict` if batch has processing or sales records). |
 
 ---
 
-## 6. Processing (`/api/processing`) — Permission: `processing`
+## 6. Processing & Processing Batches (`/api/processing`) — Permission: `processing`
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/processing?batchId=&stage=&startDate=&endDate=` | List processing records. |
+| `GET` | `/processing/batches?status=&stage=&search=` | List combined Processing Batches (`PB-001`, etc.) with source items & stage logs. |
+| `GET` | `/processing/batches/available-sources` | List unallocated source purchase inventory batches (`currentQuantity > 0`). |
+| `GET` | `/processing/batches/:id` | Detailed Processing Batch with source farmer traceability & stage progression. |
+| `POST` | `/processing/batches` | Atomically combine multiple source batches (full/partial) into a new Processing Batch (`PB-001`) and deduct allocated stock. |
+| `POST` | `/processing/batches/:id/stages` | Record a processing stage (`Urikkaradhu`, `Perikkaradhu`, `Pudi Katra`, `Karupatti`, `Ambram`, `Muttai Kattudhal`) on a Processing Batch. |
+| `POST` | `/processing/batches/:id/complete` | Complete Processing Batch and create a finished `Ready for Sale` inventory batch. |
+| `GET` | `/processing?batchId=&processingBatchId=&stage=&startDate=&endDate=` | List all processing stage records. |
 | `GET` | `/processing/stages-summary` | Stage-wise cost & quantity aggregates. |
-| `GET` | `/processing/:id` | Single processing record. |
-| `POST` | `/processing` | Log stage processing; defaults rate from Settings; updates batch stage & logs expense. |
 
 ---
 
@@ -72,7 +79,8 @@
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/workers?workerType=&status=&search=` | List workers with recent logs & outstanding advance. |
-| `GET` | `/workers/:id` | Worker profile with full work logs, advances, and salary statements. |
+| `GET` | `/workers/salary-summary?datePreset=&startDate=&endDate=` | Date-filtered workforce headcount, outstanding advance, and Male (piece-rate) / Female (daily-wage) earned, paid, and pending salary totals from saved work logs. |
+| `GET` | `/workers/:id?datePreset=&startDate=&endDate=` | Isolated worker profile with date-filtered work logs, summary metrics (`totalWorkDays`, `totalUnits`, `earned`, `paid`, `pending`), advance history, and salary statements. |
 | `POST` | `/workers` | Enroll male (pudi rate) or female (daily wage) worker. |
 | `PUT` | `/workers/:id` | Update worker details & configurable wage rate. |
 | `DELETE` | `/workers/:id` | Delete worker. |
@@ -93,13 +101,19 @@
 ## 8. Weekly Salaries (`/api/salaries`) & Advances (`/api/advances`) — Permission: `salaries`
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/salaries?workerId=&paymentStatus=&startDate=&endDate=` | List weekly salary statements. |
-| `GET` | `/salaries/:id` | Single salary statement (for printable payslip). |
-| `POST` | `/salaries/preview` | Computes live weekly earnings, advance deduction, net payable, and carry-forward advance. |
-| `POST` | `/salaries/generate` | Generates weekly salary (blocks duplicates for same worker & week, updates worker's carry-forward advance, logs expense). |
+| `GET` | `/salaries?workerId=&paymentStatus=&startDate=&endDate=` | List weekly salary statements enriched with non-destructive overlap flags & locked work logs. |
+| `GET` | `/salaries/periods` | Configured weekly payroll start day, consecutive 7-day non-overlapping periods, and historical overlap audit report. |
+| `GET` | `/salaries/audit` | Detailed audit report flagging any overlapping historical salary slips & suspected duplicate work logs. |
+| `GET` | `/salaries/sheet?weekStartDate=&weekEndDate=` | Per-worker weekly payroll list returning `READY` / `SETTLED` / `ALL_LOGS_SETTLED` based on actual unsettled work logs. |
+| `GET` | `/salaries/worker-detail?workerId=&weekStartDate=&weekEndDate=` | Complete worker salary detail view: daily work breakdown, week earnings, advance summary, settlement eligibility, and historical salary & advance rows. |
+| `GET` | `/salaries/history?workerId=&datePreset=&startDate=&endDate=` | Unified worker Payment History combining Salary payouts (`paymentMethod`, `amountPaid`) and Advance payments (`THIS_WEEK`, `THIS_MONTH`, `CUSTOM`, `ALL`). |
+| `GET` | `/salaries/:id` | Single salary statement / receipt (including `paymentMethod`, locked work logs & overlap warning if flagged). |
+| `POST` | `/salaries/preview` | Returns worker advance breakdown, optional work-log reference, net payable preview for manual `customGross` & `customAdvanceRecovery`, and overlap diagnostics. |
+| `POST` | `/salaries/generate` | Generates weekly salary from manually entered `grossSalary` & `advanceRecovery` (`paymentMethod`, validates aligned Mon–Sun week, `0 <= advanceRecovery <= min(grossSalary, totalAdvance)`, blocks overlapping/duplicate payouts, locks any matching work logs & updates FIFO advance ledger). |
 | `PATCH` | `/salaries/:id/pay` | Settle partial/pending net salary balance. |
 | `GET` | `/advances?workerId=&startDate=&endDate=` | List worker advances. |
-| `POST` | `/advances` | Disburse new advance & increment worker's `outstandingAdvance`. |
+| `GET` | `/advances/worker/:workerId` | Full worker advance ledger (summary stats, issued advances, salary recoveries, and chronological running balance). |
+| `POST` | `/advances` | Disburse new advance (Cash / Bank Transfer / UPI) on any date & increment worker's `outstandingAdvance`. |
 
 ---
 

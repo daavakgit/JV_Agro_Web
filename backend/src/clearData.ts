@@ -14,6 +14,8 @@ export async function clearAllBusinessData() {
     await prisma.workerWorkLog.deleteMany();
     await prisma.worker.deleteMany();
     await prisma.processingRecord.deleteMany();
+    await prisma.processingBatchItem.deleteMany();
+    await prisma.processingBatch.deleteMany();
     await prisma.batchEvent.deleteMany();
     await prisma.batch.deleteMany();
     await prisma.purchase.deleteMany();
@@ -26,6 +28,8 @@ export async function clearAllBusinessData() {
   store.purchases = [];
   store.batches = [];
   store.batchEvents = [];
+  store.processingBatches = [];
+  store.processingBatchItems = [];
   store.processingRecords = [];
   store.workers = [];
   store.workerWorkLogs = [];

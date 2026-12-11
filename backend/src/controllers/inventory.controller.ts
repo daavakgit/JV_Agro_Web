@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
-import { inventoryService } from '../services/inventory.service.js';
+import { BatchConflictError, inventoryService } from '../services/inventory.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 
 export const updateBatchStatusSchema = z.object({
@@ -75,6 +75,32 @@ export class InventoryController {
       });
     } catch (error: any) {
       res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async archive(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const archived = await inventoryService.archive(String(req.params.id), {
+        reason: req.body?.reason,
+        recordedBy: req.user?.name || 'Admin',
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Batch archived safely. All processing history and financial records preserved.',
+        data: archived,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async delete(req: Request, res: Response): Promise<void> {
+    try {
+      await inventoryService.delete(String(req.params.id));
+      res.status(200).json({ success: true, message: 'Unused batch deleted successfully' });
+    } catch (error: any) {
+      const status = error instanceof BatchConflictError ? 409 : 400;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 }

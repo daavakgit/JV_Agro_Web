@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { X, AlertCircle, CheckCircle2, Loader2, Inbox } from 'lucide-react';
+import { X, AlertCircle, CheckCircle2, Loader2, Inbox, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // ==========================================
 // BUTTON
@@ -415,6 +415,110 @@ export function AlertBanner({
           <X className="w-4 h-4" />
         </button>
       )}
+    </div>
+  );
+}
+
+// ==========================================
+// TABLE PAGINATION (With Tactile Transitions)
+// ==========================================
+export function TablePagination({
+  currentPage,
+  totalItems,
+  pageSize = 10,
+  itemLabel = 'records',
+  onPageChange,
+}: {
+  currentPage: number;
+  totalItems: number;
+  pageSize?: number;
+  itemLabel?: string;
+  onPageChange: (page: number, direction: 'next' | 'prev') => void;
+}) {
+  if (totalItems <= 0) return null;
+
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startItem = (safePage - 1) * pageSize + 1;
+  const endItem = Math.min(safePage * pageSize, totalItems);
+
+  const getVisiblePages = (): Array<number | 'ellipsis-left' | 'ellipsis-right'> => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: Array<number | 'ellipsis-left' | 'ellipsis-right'> = [1];
+    if (safePage > 3) pages.push('ellipsis-left');
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (safePage < totalPages - 2) pages.push('ellipsis-right');
+    pages.push(totalPages);
+    return pages;
+  };
+
+  const goToPage = (target: number) => {
+    if (target < 1 || target > totalPages || target === safePage) return;
+    onPageChange(target, target > safePage ? 'next' : 'prev');
+  };
+
+  return (
+    <div className="px-5 py-3.5 bg-[#F8F7F0] border-t border-[#E5E9E2] flex flex-wrap items-center justify-between gap-3 text-xs text-[#7A857D]">
+      <div className="flex items-center gap-2">
+        <span>
+          Showing <strong className="text-[#202B24]">{startItem}–{endItem}</strong> of{' '}
+          <strong className="text-[#202B24]">{totalItems}</strong> {itemLabel}
+        </span>
+        <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-white border border-[#E5E9E2] text-[11px] font-medium text-[#245C3A]">
+          Page {safePage} of {totalPages}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={safePage <= 1}
+          onClick={() => goToPage(safePage - 1)}
+          className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold border border-[#E5E9E2] bg-white text-[#202B24] transition-all duration-200 hover:bg-[#245C3A]/5 hover:border-[#245C3A]/30 active:scale-95 disabled:opacity-45 disabled:pointer-events-none"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          Previous
+        </button>
+
+        <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-white/80 border border-[#E5E9E2]">
+          {getVisiblePages().map((entry) =>
+            typeof entry === 'string' ? (
+              <span key={entry} className="px-1.5 text-[#7A857D] select-none">
+                ...
+              </span>
+            ) : (
+              <button
+                key={entry}
+                type="button"
+                onClick={() => goToPage(entry)}
+                aria-current={entry === safePage ? 'page' : undefined}
+                className={cn(
+                  'min-w-[30px] h-7 px-2 rounded-lg text-xs font-semibold transition-all duration-200 active:scale-95',
+                  entry === safePage
+                    ? 'bg-[#245C3A] text-white shadow-sm scale-[1.04]'
+                    : 'text-[#202B24] hover:bg-[#245C3A]/10'
+                )}
+              >
+                {entry}
+              </button>
+            )
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={safePage >= totalPages}
+          onClick={() => goToPage(safePage + 1)}
+          className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold border border-[#E5E9E2] bg-white text-[#202B24] transition-all duration-200 hover:bg-[#245C3A]/5 hover:border-[#245C3A]/30 active:scale-95 disabled:opacity-45 disabled:pointer-events-none"
+        >
+          Next
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
     </div>
   );
 }

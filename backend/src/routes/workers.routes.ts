@@ -12,6 +12,7 @@ const router = Router();
 
 router.use(authenticateJwt);
 router.get('/', requirePermission('workers'), workersController.getAll);
+router.get('/salary-summary', requirePermission('workers'), workersController.getSalarySummary);
 router.get('/:id', requirePermission('workers'), workersController.getById);
 router.post('/', requirePermission('workers'), validateBody(createWorkerSchema), workersController.create);
 router.put('/:id', requirePermission('workers'), validateBody(updateWorkerSchema), workersController.update);

@@ -21,6 +21,15 @@ export class AdvancesController {
     }
   }
 
+  async getWorkerLedger(req: Request, res: Response): Promise<void> {
+    try {
+      const ledger = await advanceService.getWorkerLedger(String(req.params.workerId));
+      res.status(200).json({ success: true, data: ledger });
+    } catch (error: any) {
+      res.status(404).json({ success: false, message: error.message });
+    }
+  }
+
   async create(req: Request, res: Response): Promise<void> {
     try {
       const advance = await advanceService.create(req.body);

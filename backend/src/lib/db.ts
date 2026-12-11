@@ -14,6 +14,8 @@ export interface IDataStore {
   purchases: any[];
   batches: any[];
   batchEvents: any[];
+  processingBatches: any[];
+  processingBatchItems: any[];
   processingRecords: any[];
   workers: any[];
   workTypes: any[];
@@ -38,6 +40,7 @@ const DEFAULT_SETTINGS = {
   dateFormat: 'DD/MM/YYYY',
   defaultMalePudiRate: 5.0,
   defaultFemaleDailyWage: 380.0,
+  payrollWeekStartDay: 'MONDAY',
   processingRates: JSON.stringify({
     Urikkaradhu: 4.5,
     Perikkaradhu: 5.0,
@@ -70,6 +73,8 @@ class DBManager {
     purchases: [],
     batches: [],
     batchEvents: [],
+    processingBatches: [],
+    processingBatchItems: [],
     processingRecords: [],
     workers: [],
     workTypes: [],
@@ -93,6 +98,12 @@ class DBManager {
         this.memoryStore = JSON.parse(raw);
         if (!Array.isArray(this.memoryStore.workTypes)) {
           this.memoryStore.workTypes = [];
+        }
+        if (!Array.isArray(this.memoryStore.processingBatches)) {
+          this.memoryStore.processingBatches = [];
+        }
+        if (!Array.isArray(this.memoryStore.processingBatchItems)) {
+          this.memoryStore.processingBatchItems = [];
         }
         if (!this.memoryStore.settings) {
           this.memoryStore.settings = { ...DEFAULT_SETTINGS };
@@ -124,12 +135,20 @@ class DBManager {
         return false;
       }
       await prisma.$connect();
+      // Verify actual network/Atlas reachability (prisma.$connect alone is lazy)
+      await Promise.race([
+        prisma.user.findFirst({ select: { id: true } }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('MongoDB Atlas connection check timed out')), 6000)
+        ),
+      ]);
       this.usePrisma = true;
       console.log('✅ Connected successfully to MongoDB Atlas via Prisma ORM');
       return true;
     } catch (err) {
-      console.warn('⚠️ MongoDB Atlas not connected; running on local ACID data store:', (err as Error).message);
+      console.warn('⚠️ MongoDB Atlas not reachable; running on local ACID data store:', (err as Error).message);
       this.usePrisma = false;
+      await prisma.$disconnect().catch(() => {});
       return false;
     }
   }

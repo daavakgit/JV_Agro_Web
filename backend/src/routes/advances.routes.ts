@@ -10,6 +10,7 @@ const router = Router();
 
 router.use(authenticateJwt);
 router.get('/', requirePermission('salaries'), advancesController.getAll);
+router.get('/worker/:workerId', requirePermission('salaries'), advancesController.getWorkerLedger);
 router.post('/', requirePermission('salaries'), validateBody(createAdvanceSchema), advancesController.create);
 
 export default router;

@@ -2,9 +2,729 @@ import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 import { settingService } from './setting.service.js';
 
+export interface CreateProcessingBatchInput {
+  items: Array<{
+    sourceBatchId: string;
+    allocatedQuantity: number;
+  }>;
+  warehouseLocation?: string;
+  notes?: string;
+  recordedBy?: string;
+}
+
+export interface RecordBatchStageInput {
+  processingStage: string;
+  processingDate: string;
+  quantity: number;
+  maleWorkers?: number;
+  femaleWorkers?: number;
+  labourRate?: number;
+  totalLabourCost?: number;
+  otherExpenses?: number;
+  notes?: string;
+}
+
+export interface CompleteProcessingBatchInput {
+  finalProcessedQuantity: number;
+  warehouseLocation?: string;
+  notes?: string;
+  recordedBy?: string;
+}
+
 export class ProcessingService {
+  private async generateNextBatchCode(): Promise<string> {
+    let existingCodes: string[] = [];
+    if (dbManager.isUsingPrisma()) {
+      const rows = await prisma.processingBatch.findMany({
+        select: { batchCode: true },
+      });
+      existingCodes = rows.map((r) => r.batchCode);
+    } else {
+      const store = dbManager.getRawStore();
+      existingCodes = (store.processingBatches || []).map((b) => b.batchCode);
+    }
+
+    let maxNum = 0;
+    for (const code of existingCodes) {
+      const match = /^PB-(\d+)$/i.exec(code.trim());
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!isNaN(num) && num > maxNum) maxNum = num;
+      }
+    }
+
+    return `PB-${String(maxNum + 1).padStart(3, '0')}`;
+  }
+
+  async getAvailableSourceBatches() {
+    if (dbManager.isUsingPrisma()) {
+      return prisma.batch.findMany({
+        where: {
+          currentQuantity: { gt: 0 },
+          isProcessedOutput: false,
+          OR: [{ isArchived: false }, { isArchived: null }, { isArchived: { isSet: false } }],
+        },
+        include: { purchase: true },
+        orderBy: { purchaseDate: 'desc' },
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    return store.batches
+      .filter((b) => Number(b.currentQuantity) > 0 && !b.isProcessedOutput && !b.isArchived)
+      .map((b) => {
+        const purchase = store.purchases.find((p) => p.id === b.purchaseId);
+        return { ...b, purchase };
+      })
+      .sort((a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime());
+  }
+
+  async getAllBatches(query?: { status?: string; stage?: string; search?: string }) {
+    if (dbManager.isUsingPrisma()) {
+      const where: any = {};
+      if (query?.status) where.status = query.status;
+      if (query?.stage) where.currentStage = query.stage;
+      if (query?.search) {
+        where.OR = [
+          { batchCode: { contains: query.search, mode: 'insensitive' } },
+          { currentStage: { contains: query.search, mode: 'insensitive' } },
+          {
+            items: {
+              some: {
+                OR: [
+                  { farmerName: { contains: query.search, mode: 'insensitive' } },
+                  { sourceBatchNumber: { contains: query.search, mode: 'insensitive' } },
+                ],
+              },
+            },
+          },
+        ];
+      }
+
+      return prisma.processingBatch.findMany({
+        where,
+        include: {
+          items: { orderBy: { createdAt: 'asc' } },
+          processingRecords: { orderBy: [{ processingDate: 'asc' }, { createdAt: 'asc' }] },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    let list = [...(store.processingBatches || [])];
+
+    if (query?.status) {
+      list = list.filter((pb) => pb.status === query.status);
+    }
+    if (query?.stage) {
+      list = list.filter((pb) => pb.currentStage === query.stage);
+    }
+
+    const enriched = list.map((pb) => {
+      const items = (store.processingBatchItems || []).filter(
+        (i) => i.processingBatchId === pb.id
+      );
+      const processingRecords = (store.processingRecords || [])
+        .filter((pr) => pr.processingBatchId === pb.id)
+        .sort(
+          (a, b) =>
+            new Date(a.processingDate).getTime() - new Date(b.processingDate).getTime()
+        );
+      return { ...pb, items, processingRecords };
+    });
+
+    const filtered = query?.search
+      ? enriched.filter((pb) => {
+          const q = query.search!.toLowerCase();
+          return (
+            pb.batchCode.toLowerCase().includes(q) ||
+            pb.currentStage.toLowerCase().includes(q) ||
+            pb.items.some(
+              (i: any) =>
+                i.farmerName.toLowerCase().includes(q) ||
+                i.sourceBatchNumber.toLowerCase().includes(q)
+            )
+          );
+        })
+      : enriched;
+
+    return filtered.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  async getBatchById(id: string) {
+    if (dbManager.isUsingPrisma()) {
+      return prisma.processingBatch.findUnique({
+        where: { id },
+        include: {
+          items: {
+            include: { sourceBatch: true },
+            orderBy: { createdAt: 'asc' },
+          },
+          processingRecords: { orderBy: [{ processingDate: 'asc' }, { createdAt: 'asc' }] },
+        },
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const pb = (store.processingBatches || []).find((b) => b.id === id);
+    if (!pb) return null;
+
+    const items = (store.processingBatchItems || [])
+      .filter((i) => i.processingBatchId === id)
+      .map((i) => ({
+        ...i,
+        sourceBatch: store.batches.find((b) => b.id === i.sourceBatchId) || null,
+      }));
+    const processingRecords = (store.processingRecords || [])
+      .filter((pr) => pr.processingBatchId === id)
+      .sort(
+        (a, b) =>
+          new Date(a.processingDate).getTime() - new Date(b.processingDate).getTime()
+      );
+
+    return { ...pb, items, processingRecords };
+  }
+
+  async createProcessingBatch(data: CreateProcessingBatchInput) {
+    if (!data.items || data.items.length === 0) {
+      throw new Error('Select at least one available inventory batch to create a Processing Batch.');
+    }
+
+    const seenBatchIds = new Set<string>();
+    for (const item of data.items) {
+      if (!item.sourceBatchId) throw new Error('Invalid source batch selected.');
+      if (seenBatchIds.has(item.sourceBatchId)) {
+        throw new Error('Duplicate source inventory batch in selection.');
+      }
+      seenBatchIds.add(item.sourceBatchId);
+
+      const qty = Number(item.allocatedQuantity);
+      if (isNaN(qty) || qty <= 0) {
+        throw new Error('Allocated quantity must be greater than zero for every selected batch.');
+      }
+    }
+
+    const batchCode = await this.generateNextBatchCode();
+
+    if (dbManager.isUsingPrisma()) {
+      return await prisma.$transaction(async (tx) => {
+        const sourceBatches = [];
+        let totalQuantity = 0;
+
+        for (const item of data.items) {
+          const sourceBatch = await tx.batch.findUnique({
+            where: { id: item.sourceBatchId },
+          });
+          if (!sourceBatch) {
+            throw new Error('Selected source inventory batch was not found.');
+          }
+          if (sourceBatch.isArchived) {
+            throw new Error(
+              `Batch ${sourceBatch.batchNumber} is archived and cannot be allocated to new processing batches.`
+            );
+          }
+          if (sourceBatch.isProcessedOutput) {
+            throw new Error(
+              `Batch ${sourceBatch.batchNumber} is already a completed processed batch and cannot be re-allocated.`
+            );
+          }
+
+          const allocatedQty = Number(item.allocatedQuantity);
+          if (allocatedQty > sourceBatch.currentQuantity) {
+            throw new Error(
+              `Insufficient available stock in ${sourceBatch.batchNumber} (${sourceBatch.farmerName}). Requested ${allocatedQty} ${sourceBatch.quantityUnit}, available ${sourceBatch.currentQuantity} ${sourceBatch.quantityUnit}.`
+            );
+          }
+
+          totalQuantity += allocatedQty;
+          sourceBatches.push({ sourceBatch, allocatedQty });
+        }
+
+        const quantityUnit = sourceBatches[0].sourceBatch.quantityUnit || 'Kg';
+
+        const pb = await tx.processingBatch.create({
+          data: {
+            batchCode,
+            warehouseLocation: data.warehouseLocation?.trim() || 'Processing Unit',
+            totalQuantity,
+            currentProcessedQuantity: totalQuantity,
+            finalProcessedQuantity: 0,
+            quantityUnit,
+            currentStage: 'Created',
+            status: 'CREATED',
+            totalProcessingExpense: 0,
+            notes: data.notes?.trim() || null,
+          },
+        });
+
+        for (const { sourceBatch, allocatedQty } of sourceBatches) {
+          const remainingQty = Math.max(0, sourceBatch.currentQuantity - allocatedQty);
+          const nextStatus =
+            remainingQty === 0
+              ? 'In Processing'
+              : sourceBatch.processingStatus === 'Purchased'
+              ? 'Stored in Warehouse'
+              : sourceBatch.processingStatus;
+
+          await tx.batch.update({
+            where: { id: sourceBatch.id },
+            data: {
+              currentQuantity: remainingQty,
+              processingStatus: nextStatus,
+            },
+          });
+
+          await tx.processingBatchItem.create({
+            data: {
+              processingBatchId: pb.id,
+              sourceBatchId: sourceBatch.id,
+              sourceBatchNumber: sourceBatch.batchNumber,
+              purchaseId: sourceBatch.purchaseId,
+              farmerName: sourceBatch.farmerName,
+              purchaseDate: sourceBatch.purchaseDate,
+              availableBefore: sourceBatch.currentQuantity,
+              allocatedQuantity: allocatedQty,
+              quantityUnit: sourceBatch.quantityUnit,
+            },
+          });
+
+          await tx.batchEvent.create({
+            data: {
+              batchId: sourceBatch.id,
+              eventType: 'PROCESSING_ALLOCATION',
+              fromStatus: sourceBatch.processingStatus,
+              toStatus: nextStatus,
+              quantityChanged: -allocatedQty,
+              description: `Allocated ${allocatedQty} ${sourceBatch.quantityUnit} to Processing Batch ${batchCode}. Remaining: ${remainingQty} ${sourceBatch.quantityUnit}.`,
+              recordedBy: data.recordedBy || 'Admin',
+            },
+          });
+        }
+
+        return tx.processingBatch.findUnique({
+          where: { id: pb.id },
+          include: {
+            items: true,
+            processingRecords: true,
+          },
+        });
+      });
+    }
+
+    // Local Persistent Store (Atomic validation before mutation)
+    const store = dbManager.getRawStore();
+    if (!Array.isArray(store.processingBatches)) store.processingBatches = [];
+    if (!Array.isArray(store.processingBatchItems)) store.processingBatchItems = [];
+
+    const validatedSources: Array<{ sourceBatch: any; allocatedQty: number }> = [];
+    let totalQuantity = 0;
+
+    for (const item of data.items) {
+      const sourceBatch = store.batches.find((b) => b.id === item.sourceBatchId);
+      if (!sourceBatch) {
+        throw new Error('Selected source inventory batch was not found.');
+      }
+      if (sourceBatch.isProcessedOutput) {
+        throw new Error(
+          `Batch ${sourceBatch.batchNumber} is already a completed processed batch and cannot be re-allocated.`
+        );
+      }
+
+      const allocatedQty = Number(item.allocatedQuantity);
+      if (allocatedQty > Number(sourceBatch.currentQuantity)) {
+        throw new Error(
+          `Insufficient available stock in ${sourceBatch.batchNumber} (${sourceBatch.farmerName}). Requested ${allocatedQty} ${sourceBatch.quantityUnit}, available ${sourceBatch.currentQuantity} ${sourceBatch.quantityUnit}.`
+        );
+      }
+
+      totalQuantity += allocatedQty;
+      validatedSources.push({ sourceBatch, allocatedQty });
+    }
+
+    const now = new Date().toISOString();
+    const pbId = dbManager.generateId();
+    const quantityUnit = validatedSources[0].sourceBatch.quantityUnit || 'Kg';
+
+    const newPb = {
+      id: pbId,
+      batchCode,
+      warehouseLocation: data.warehouseLocation?.trim() || 'Processing Unit',
+      totalQuantity,
+      currentProcessedQuantity: totalQuantity,
+      finalProcessedQuantity: 0,
+      quantityUnit,
+      currentStage: 'Created',
+      status: 'CREATED',
+      totalProcessingExpense: 0,
+      outputBatchId: null,
+      notes: data.notes?.trim() || '',
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.processingBatches.push(newPb);
+
+    const createdItems: any[] = [];
+    for (const { sourceBatch, allocatedQty } of validatedSources) {
+      const prevQty = Number(sourceBatch.currentQuantity);
+      const prevStatus = sourceBatch.processingStatus;
+      const remainingQty = Math.max(0, prevQty - allocatedQty);
+      const nextStatus =
+        remainingQty === 0
+          ? 'In Processing'
+          : prevStatus === 'Purchased'
+          ? 'Stored in Warehouse'
+          : prevStatus;
+
+      sourceBatch.currentQuantity = remainingQty;
+      sourceBatch.processingStatus = nextStatus;
+      sourceBatch.updatedAt = now;
+
+      const pbItem = {
+        id: dbManager.generateId(),
+        processingBatchId: pbId,
+        sourceBatchId: sourceBatch.id,
+        sourceBatchNumber: sourceBatch.batchNumber,
+        purchaseId: sourceBatch.purchaseId || null,
+        farmerName: sourceBatch.farmerName,
+        purchaseDate: sourceBatch.purchaseDate,
+        availableBefore: prevQty,
+        allocatedQuantity: allocatedQty,
+        quantityUnit: sourceBatch.quantityUnit,
+        createdAt: now,
+      };
+      store.processingBatchItems.push(pbItem);
+      createdItems.push(pbItem);
+
+      store.batchEvents.push({
+        id: dbManager.generateId(),
+        batchId: sourceBatch.id,
+        eventType: 'PROCESSING_ALLOCATION',
+        fromStatus: prevStatus,
+        toStatus: nextStatus,
+        quantityChanged: -allocatedQty,
+        description: `Allocated ${allocatedQty} ${sourceBatch.quantityUnit} to Processing Batch ${batchCode}. Remaining: ${remainingQty} ${sourceBatch.quantityUnit}.`,
+        recordedBy: data.recordedBy || 'Admin',
+        createdAt: now,
+      });
+    }
+
+    dbManager.persist();
+    return { ...newPb, items: createdItems, processingRecords: [] };
+  }
+
+  async recordBatchStage(processingBatchId: string, data: RecordBatchStageInput) {
+    const quantity = Number(data.quantity);
+    if (isNaN(quantity) || quantity <= 0) {
+      throw new Error('Processed quantity must be greater than zero.');
+    }
+
+    const maleWorkers = Number(data.maleWorkers || 0);
+    const femaleWorkers = Number(data.femaleWorkers || 0);
+    const otherExpenses = Number(data.otherExpenses || 0);
+
+    let labourRate = Number(data.labourRate);
+    if (isNaN(labourRate) || data.labourRate === undefined) {
+      const settings = await settingService.get();
+      labourRate =
+        (settings.processingRates && settings.processingRates[data.processingStage]) ?? 5.0;
+    }
+
+    const totalLabourCost =
+      data.totalLabourCost !== undefined && !isNaN(Number(data.totalLabourCost))
+        ? Number(data.totalLabourCost)
+        : quantity * labourRate;
+    const totalStageCost = totalLabourCost + otherExpenses;
+
+    if (dbManager.isUsingPrisma()) {
+      return await prisma.$transaction(async (tx) => {
+        const pb = await tx.processingBatch.findUnique({
+          where: { id: processingBatchId },
+        });
+        if (!pb) throw new Error('Processing Batch not found.');
+        if (pb.status === 'COMPLETED') {
+          throw new Error(
+            `Processing Batch ${pb.batchCode} is already completed and cannot record additional stages.`
+          );
+        }
+
+        const record = await tx.processingRecord.create({
+          data: {
+            processingBatchId: pb.id,
+            processingBatchCode: pb.batchCode,
+            processingStage: data.processingStage,
+            processingDate: new Date(data.processingDate),
+            quantity,
+            maleWorkers,
+            femaleWorkers,
+            labourRate,
+            totalLabourCost,
+            otherExpenses,
+            notes: data.notes?.trim() || null,
+          },
+        });
+
+        const updatedPb = await tx.processingBatch.update({
+          where: { id: pb.id },
+          data: {
+            currentStage: data.processingStage,
+            status: 'IN_PROGRESS',
+            currentProcessedQuantity: quantity,
+            totalProcessingExpense: pb.totalProcessingExpense + totalStageCost,
+          },
+          include: {
+            items: true,
+            processingRecords: { orderBy: [{ processingDate: 'asc' }, { createdAt: 'asc' }] },
+          },
+        });
+
+        await tx.expense.create({
+          data: {
+            expenseNumber: `EXP-PRC-${record.id.slice(-6).toUpperCase()}`,
+            expenseDate: new Date(data.processingDate),
+            category: 'Processing Labour',
+            amount: totalStageCost,
+            description: `Processing [${data.processingStage}] - ${pb.batchCode} (${quantity} ${pb.quantityUnit})`,
+            relatedBatchNumber: pb.batchCode,
+            isAutoGenerated: true,
+            sourceModule: 'PROCESSING',
+            sourceReferenceId: record.id,
+          },
+        });
+
+        return { record, processingBatch: updatedPb };
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const pbIdx = (store.processingBatches || []).findIndex((b) => b.id === processingBatchId);
+    if (pbIdx === -1) throw new Error('Processing Batch not found.');
+    const pb = store.processingBatches[pbIdx];
+    if (pb.status === 'COMPLETED') {
+      throw new Error(
+        `Processing Batch ${pb.batchCode} is already completed and cannot record additional stages.`
+      );
+    }
+
+    const now = new Date().toISOString();
+    const prId = dbManager.generateId();
+    const record = {
+      id: prId,
+      batchId: null,
+      batchNumber: null,
+      processingBatchId: pb.id,
+      processingBatchCode: pb.batchCode,
+      processingStage: data.processingStage,
+      processingDate: data.processingDate,
+      quantity,
+      maleWorkers,
+      femaleWorkers,
+      labourRate,
+      totalLabourCost,
+      otherExpenses,
+      notes: data.notes?.trim() || '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.processingRecords.push(record);
+
+    store.processingBatches[pbIdx] = {
+      ...pb,
+      currentStage: data.processingStage,
+      status: 'IN_PROGRESS',
+      currentProcessedQuantity: quantity,
+      totalProcessingExpense: (Number(pb.totalProcessingExpense) || 0) + totalStageCost,
+      updatedAt: now,
+    };
+
+    store.expenses.push({
+      id: dbManager.generateId(),
+      expenseNumber: `EXP-PRC-${prId.slice(-6).toUpperCase()}`,
+      expenseDate: data.processingDate,
+      category: 'Processing Labour',
+      amount: totalStageCost,
+      description: `Processing [${data.processingStage}] - ${pb.batchCode} (${quantity} ${pb.quantityUnit})`,
+      relatedBatchNumber: pb.batchCode,
+      paymentMethod: 'CASH',
+      isAutoGenerated: true,
+      sourceModule: 'PROCESSING',
+      sourceReferenceId: prId,
+      notes: '',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    dbManager.persist();
+    const updatedPb = await this.getBatchById(pb.id);
+    return { record, processingBatch: updatedPb };
+  }
+
+  async completeProcessingBatch(
+    processingBatchId: string,
+    data: CompleteProcessingBatchInput
+  ) {
+    const finalQty = Number(data.finalProcessedQuantity);
+    if (isNaN(finalQty) || finalQty <= 0) {
+      throw new Error('Final processed quantity must be greater than zero.');
+    }
+
+    if (dbManager.isUsingPrisma()) {
+      return await prisma.$transaction(async (tx) => {
+        const pb = await tx.processingBatch.findUnique({
+          where: { id: processingBatchId },
+          include: { items: true },
+        });
+        if (!pb) throw new Error('Processing Batch not found.');
+        if (pb.status === 'COMPLETED') {
+          throw new Error(`Processing Batch ${pb.batchCode} is already completed.`);
+        }
+
+        const uniqueFarmers = Array.from(new Set(pb.items.map((i) => i.farmerName)));
+        const farmerSummary =
+          uniqueFarmers.length > 0
+            ? `Combined (${uniqueFarmers.join(', ')})`
+            : `Processed Batch ${pb.batchCode}`;
+
+        const existingOutput = await tx.batch.findUnique({
+          where: { batchNumber: pb.batchCode },
+        });
+        const outputBatchNumber = existingOutput ? `${pb.batchCode}-OUT` : pb.batchCode;
+
+        const traceabilityNote = pb.items
+          .map((i) => `${i.sourceBatchNumber} (${i.farmerName}: ${i.allocatedQuantity} ${i.quantityUnit})`)
+          .join(', ');
+
+        const outputBatch = await tx.batch.create({
+          data: {
+            batchNumber: outputBatchNumber,
+            farmerName: farmerSummary,
+            purchaseDate: pb.createdAt,
+            initialQuantity: finalQty,
+            currentQuantity: finalQty,
+            quantityUnit: pb.quantityUnit,
+            processingStatus: 'Ready for Sale',
+            warehouseLocation:
+              data.warehouseLocation?.trim() || pb.warehouseLocation || 'Processed Warehouse',
+            isProcessedOutput: true,
+            sourceProcessingBatchId: pb.id,
+            notes:
+              data.notes?.trim() ||
+              `Completed ${pb.batchCode}. Sources: ${traceabilityNote}. Total processing expense: ₹${pb.totalProcessingExpense}.`,
+          },
+        });
+
+        await tx.batchEvent.create({
+          data: {
+            batchId: outputBatch.id,
+            eventType: 'PROCESSING',
+            toStatus: 'Ready for Sale',
+            quantityChanged: finalQty,
+            description: `Completed Processing Batch ${pb.batchCode}: ${finalQty} ${pb.quantityUnit} Ready for Sale. Sources: ${traceabilityNote}.`,
+            recordedBy: data.recordedBy || 'Admin',
+          },
+        });
+
+        const updatedPb = await tx.processingBatch.update({
+          where: { id: pb.id },
+          data: {
+            status: 'COMPLETED',
+            currentStage: 'Ready for Sale',
+            finalProcessedQuantity: finalQty,
+            outputBatchId: outputBatch.id,
+            completedAt: new Date(),
+            ...(data.notes ? { notes: data.notes.trim() } : {}),
+          },
+          include: {
+            items: true,
+            processingRecords: { orderBy: [{ processingDate: 'asc' }, { createdAt: 'asc' }] },
+          },
+        });
+
+        return { processingBatch: updatedPb, outputBatch };
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const pbIdx = (store.processingBatches || []).findIndex((b) => b.id === processingBatchId);
+    if (pbIdx === -1) throw new Error('Processing Batch not found.');
+    const pb = store.processingBatches[pbIdx];
+    if (pb.status === 'COMPLETED') {
+      throw new Error(`Processing Batch ${pb.batchCode} is already completed.`);
+    }
+
+    const items = (store.processingBatchItems || []).filter(
+      (i) => i.processingBatchId === pb.id
+    );
+    const uniqueFarmers = Array.from(new Set(items.map((i) => i.farmerName)));
+    const farmerSummary =
+      uniqueFarmers.length > 0
+        ? `Combined (${uniqueFarmers.join(', ')})`
+        : `Processed Batch ${pb.batchCode}`;
+
+    const existingOutput = store.batches.find((b) => b.batchNumber === pb.batchCode);
+    const outputBatchNumber = existingOutput ? `${pb.batchCode}-OUT` : pb.batchCode;
+    const traceabilityNote = items
+      .map((i) => `${i.sourceBatchNumber} (${i.farmerName}: ${i.allocatedQuantity} ${i.quantityUnit})`)
+      .join(', ');
+
+    const now = new Date().toISOString();
+    const outputBatchId = dbManager.generateId();
+    const outputBatch = {
+      id: outputBatchId,
+      batchNumber: outputBatchNumber,
+      purchaseId: null,
+      farmerName: farmerSummary,
+      purchaseDate: pb.createdAt,
+      initialQuantity: finalQty,
+      currentQuantity: finalQty,
+      quantityUnit: pb.quantityUnit,
+      processingStatus: 'Ready for Sale',
+      warehouseLocation:
+        data.warehouseLocation?.trim() || pb.warehouseLocation || 'Processed Warehouse',
+      isProcessedOutput: true,
+      sourceProcessingBatchId: pb.id,
+      notes:
+        data.notes?.trim() ||
+        `Completed ${pb.batchCode}. Sources: ${traceabilityNote}. Total processing expense: ₹${pb.totalProcessingExpense}.`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.batches.push(outputBatch);
+
+    store.batchEvents.push({
+      id: dbManager.generateId(),
+      batchId: outputBatchId,
+      eventType: 'PROCESSING',
+      toStatus: 'Ready for Sale',
+      quantityChanged: finalQty,
+      description: `Completed Processing Batch ${pb.batchCode}: ${finalQty} ${pb.quantityUnit} Ready for Sale. Sources: ${traceabilityNote}.`,
+      recordedBy: data.recordedBy || 'Admin',
+      createdAt: now,
+    });
+
+    store.processingBatches[pbIdx] = {
+      ...pb,
+      status: 'COMPLETED',
+      currentStage: 'Ready for Sale',
+      finalProcessedQuantity: finalQty,
+      outputBatchId,
+      completedAt: now,
+      ...(data.notes ? { notes: data.notes.trim() } : {}),
+      updatedAt: now,
+    };
+
+    dbManager.persist();
+    const updatedPb = await this.getBatchById(pb.id);
+    return { processingBatch: updatedPb, outputBatch };
+  }
+
+  // Unified Processing Records (supports both ProcessingBatch records & legacy Batch records)
   async getAll(query?: {
     batchId?: string;
+    processingBatchId?: string;
     stage?: string;
     startDate?: string;
     endDate?: string;
@@ -12,6 +732,7 @@ export class ProcessingService {
     if (dbManager.isUsingPrisma()) {
       const where: any = {};
       if (query?.batchId) where.batchId = query.batchId;
+      if (query?.processingBatchId) where.processingBatchId = query.processingBatchId;
       if (query?.stage) where.processingStage = query.stage;
       if (query?.startDate || query?.endDate) {
         where.processingDate = {};
@@ -19,11 +740,16 @@ export class ProcessingService {
         if (query.endDate) where.processingDate.lte = new Date(query.endDate);
       }
 
-      return prisma.processingRecord.findMany({
+      const records = await prisma.processingRecord.findMany({
         where,
-        include: { batch: true },
+        include: { batch: true, processingBatch: true },
         orderBy: { processingDate: 'desc' },
       });
+
+      return records.map((r) => ({
+        ...r,
+        batchNumber: r.processingBatchCode || r.batchNumber || '-',
+      }));
     }
 
     const store = dbManager.getRawStore();
@@ -31,6 +757,9 @@ export class ProcessingService {
 
     if (query?.batchId) {
       list = list.filter((pr) => pr.batchId === query.batchId);
+    }
+    if (query?.processingBatchId) {
+      list = list.filter((pr) => pr.processingBatchId === query.processingBatchId);
     }
     if (query?.stage) {
       list = list.filter((pr) => pr.processingStage === query.stage);
@@ -46,8 +775,16 @@ export class ProcessingService {
 
     return list
       .map((pr) => {
-        const batch = store.batches.find((b) => b.id === pr.batchId);
-        return { ...pr, batch };
+        const batch = pr.batchId ? store.batches.find((b) => b.id === pr.batchId) : null;
+        const processingBatch = pr.processingBatchId
+          ? (store.processingBatches || []).find((pb) => pb.id === pr.processingBatchId)
+          : null;
+        return {
+          ...pr,
+          batch,
+          processingBatch,
+          batchNumber: pr.processingBatchCode || pr.batchNumber || '-',
+        };
       })
       .sort((a, b) => new Date(b.processingDate).getTime() - new Date(a.processingDate).getTime());
   }
@@ -56,7 +793,7 @@ export class ProcessingService {
     if (dbManager.isUsingPrisma()) {
       return prisma.processingRecord.findUnique({
         where: { id },
-        include: { batch: true },
+        include: { batch: true, processingBatch: true },
       });
     }
 
@@ -64,10 +801,14 @@ export class ProcessingService {
     const pr = store.processingRecords.find((p) => p.id === id);
     if (!pr) return null;
 
-    const batch = store.batches.find((b) => b.id === pr.batchId);
-    return { ...pr, batch };
+    const batch = pr.batchId ? store.batches.find((b) => b.id === pr.batchId) : null;
+    const processingBatch = pr.processingBatchId
+      ? (store.processingBatches || []).find((pb) => pb.id === pr.processingBatchId)
+      : null;
+    return { ...pr, batch, processingBatch };
   }
 
+  // Legacy single-batch creation preserved for backward compatibility
   async create(data: {
     batchId: string;
     processingStage: string;
@@ -88,10 +829,10 @@ export class ProcessingService {
     let labourRate = Number(data.labourRate);
     if (!labourRate || isNaN(labourRate)) {
       const settings = await settingService.get();
-      labourRate = (settings.processingRates && settings.processingRates[data.processingStage]) || 5.0;
+      labourRate =
+        (settings.processingRates && settings.processingRates[data.processingStage]) || 5.0;
     }
 
-    // Cost calculation: based on piece rate per quantity or worker counts
     const totalLabourCost = quantity * labourRate;
     const totalProcessingCost = totalLabourCost + otherExpenses;
 
@@ -115,7 +856,6 @@ export class ProcessingService {
         },
       });
 
-      // Update batch status if requested (defaults to true)
       if (data.updateBatchStatus !== false) {
         await prisma.batch.update({
           where: { id: data.batchId },
@@ -134,7 +874,6 @@ export class ProcessingService {
         });
       }
 
-      // Record auto expense for processing labour
       await prisma.expense.create({
         data: {
           expenseNumber: `EXP-PRC-${record.id.slice(-6).toUpperCase()}`,
@@ -216,7 +955,10 @@ export class ProcessingService {
 
   async getStageExpensesSummary() {
     const records = await this.getAll();
-    const stageSummary: Record<string, { totalQuantity: number; totalCost: number; recordCount: number }> = {};
+    const stageSummary: Record<
+      string,
+      { totalQuantity: number; totalCost: number; recordCount: number }
+    > = {};
 
     for (const r of records) {
       if (!stageSummary[r.processingStage]) {

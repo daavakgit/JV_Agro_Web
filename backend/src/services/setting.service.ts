@@ -13,6 +13,7 @@ export interface BusinessSettingsData {
   dateFormat: string;
   defaultMalePudiRate: number;
   defaultFemaleDailyWage: number;
+  payrollWeekStartDay: string;
   processingRates: Record<string, number>;
   expenseCategories: string[];
 }
@@ -28,12 +29,16 @@ const DEFAULT_SETTINGS: BusinessSettingsData = {
   dateFormat: 'DD/MM/YYYY',
   defaultMalePudiRate: 5.0,
   defaultFemaleDailyWage: 380.0,
+  payrollWeekStartDay: 'MONDAY',
   processingRates: {
     Urikkaradhu: 4.5,
     Perikkaradhu: 5.0,
+    'Pudi Katra': 5.0,
+    Karupatti: 5.5,
+    Ambram: 6.0,
+    'Muttai Kattudhal': 7.0,
     'Pudi Kattudhal': 5.0,
     'Ambram Pottu Maathudhal': 6.0,
-    'Muttai Kattudhal': 7.0,
     'Muttai Maathudhal': 5.5,
   },
   expenseCategories: [
@@ -96,6 +101,7 @@ export class SettingService {
         dateFormat: record.dateFormat,
         defaultMalePudiRate: record.defaultMalePudiRate,
         defaultFemaleDailyWage: record.defaultFemaleDailyWage,
+        payrollWeekStartDay: record.payrollWeekStartDay || 'MONDAY',
         processingRates: parsedRates,
         expenseCategories: record.expenseCategories,
       };
@@ -119,6 +125,7 @@ export class SettingService {
 
     return {
       ...store.settings,
+      payrollWeekStartDay: store.settings.payrollWeekStartDay || 'MONDAY',
       processingRates: parsedRates,
     };
   }
@@ -153,6 +160,7 @@ export class SettingService {
             ...(data.defaultFemaleDailyWage !== undefined
               ? { defaultFemaleDailyWage: Number(data.defaultFemaleDailyWage) }
               : {}),
+            ...(data.payrollWeekStartDay ? { payrollWeekStartDay: data.payrollWeekStartDay } : {}),
             ...(stringifiedRates ? { processingRates: stringifiedRates } : {}),
             ...(data.expenseCategories ? { expenseCategories: data.expenseCategories } : {}),
           },

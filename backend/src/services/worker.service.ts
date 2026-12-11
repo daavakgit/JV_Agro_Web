@@ -2,7 +2,88 @@ import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 import { workTypeService } from './workType.service.js';
 
+export interface WorkerDateFilter {
+  datePreset?: 'ALL' | 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM';
+  startDate?: string;
+  endDate?: string;
+}
+
 export class WorkerService {
+  private getDateBounds(filter?: WorkerDateFilter): { start: Date; end: Date } | null {
+    const preset = filter?.datePreset;
+    if (!preset || preset === 'ALL') {
+      if (filter?.startDate || filter?.endDate) {
+        const start = filter.startDate ? new Date(filter.startDate) : new Date(0);
+        start.setHours(0, 0, 0, 0);
+        const end = filter.endDate ? new Date(filter.endDate) : new Date();
+        end.setHours(23, 59, 59, 999);
+        return { start, end };
+      }
+      return null;
+    }
+
+    const now = new Date();
+    let start = new Date(now);
+    let end = new Date(now);
+    end.setHours(23, 59, 59, 999);
+
+    if (preset === 'TODAY') {
+      start.setHours(0, 0, 0, 0);
+    } else if (preset === 'THIS_WEEK') {
+      const day = start.getDay();
+      const diff = start.getDate() - day + (day === 0 ? -6 : 1);
+      start.setDate(diff);
+      start.setHours(0, 0, 0, 0);
+    } else if (preset === 'THIS_MONTH') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      start.setHours(0, 0, 0, 0);
+    } else if (preset === 'LAST_MONTH') {
+      start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      start.setHours(0, 0, 0, 0);
+      end = new Date(now.getFullYear(), now.getMonth(), 0);
+      end.setHours(23, 59, 59, 999);
+    } else if (preset === 'CUSTOM') {
+      start = filter?.startDate ? new Date(filter.startDate) : new Date(0);
+      start.setHours(0, 0, 0, 0);
+      end = filter?.endDate ? new Date(filter.endDate) : new Date();
+      end.setHours(23, 59, 59, 999);
+    }
+
+    return { start, end };
+  }
+
+  private computeWorkerSalaryMetrics(workLogs: any[], weeklySalaries: any[]) {
+    const uniqueDays = new Set(
+      workLogs.map((l) => {
+        const d = new Date(l.date);
+        return isNaN(d.getTime()) ? String(l.date).slice(0, 10) : d.toISOString().split('T')[0];
+      })
+    );
+    const totalUnits = workLogs.reduce((sum, l) => sum + (Number(l.unitsCount) || 0), 0);
+    const earned = workLogs.reduce((sum, l) => sum + (Number(l.totalEarnings) || 0), 0);
+    const paid = weeklySalaries.reduce((sum, s) => sum + (Number(s.amountPaid) || 0), 0);
+    const advanceAdjusted = weeklySalaries.reduce(
+      (sum, s) => sum + (Number(s.advanceDeduction) || 0),
+      0
+    );
+    const unpaidFromStatements = weeklySalaries.reduce(
+      (sum, s) => sum + (Number(s.remainingSalary) || 0),
+      0
+    );
+    const settled = paid + advanceAdjusted;
+    const pending = Math.max(0, Math.max(earned - settled, unpaidFromStatements));
+
+    return {
+      totalWorkDays: uniqueDays.size,
+      totalUnits,
+      workLogsCount: workLogs.length,
+      earned,
+      paid,
+      advanceAdjusted,
+      pending,
+    };
+  }
+
   async getAll(query?: {
     workerType?: string;
     status?: string;
@@ -63,9 +144,11 @@ export class WorkerService {
     });
   }
 
-  async getById(id: string) {
+  async getById(id: string, filter?: WorkerDateFilter) {
+    const bounds = this.getDateBounds(filter);
+
     if (dbManager.isUsingPrisma()) {
-      return prisma.worker.findUnique({
+      const worker = await prisma.worker.findUnique({
         where: { id },
         include: {
           workLogs: { orderBy: { date: 'desc' } },
@@ -73,23 +156,151 @@ export class WorkerService {
           weeklySalaries: { orderBy: { weekEndDate: 'desc' } },
         },
       });
+      if (!worker) return null;
+
+      const filteredLogs = bounds
+        ? worker.workLogs.filter((l) => {
+            const t = new Date(l.date).getTime();
+            return t >= bounds.start.getTime() && t <= bounds.end.getTime();
+          })
+        : worker.workLogs;
+
+      const filteredSalaries = bounds
+        ? worker.weeklySalaries.filter((s) => {
+            const t = new Date(s.weekEndDate).getTime();
+            return t >= bounds.start.getTime() && t <= bounds.end.getTime();
+          })
+        : worker.weeklySalaries;
+
+      const summary = this.computeWorkerSalaryMetrics(filteredLogs, filteredSalaries);
+
+      return {
+        ...worker,
+        workLogs: filteredLogs,
+        weeklySalaries: filteredSalaries,
+        summary,
+      };
     }
 
     const store = dbManager.getRawStore();
     const worker = store.workers.find((w) => w.id === id);
     if (!worker) return null;
 
-    const workLogs = store.workerWorkLogs
+    const allLogs = store.workerWorkLogs
       .filter((l) => l.workerId === id)
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const advances = store.workerAdvances
       .filter((a) => a.workerId === id)
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    const weeklySalaries = store.weeklySalaries
+    const allSalaries = store.weeklySalaries
       .filter((s) => s.workerId === id)
       .sort((a, b) => new Date(b.weekEndDate).getTime() - new Date(a.weekEndDate).getTime());
 
-    return { ...worker, workLogs, advances, weeklySalaries };
+    const workLogs = bounds
+      ? allLogs.filter((l) => {
+          const t = new Date(l.date).getTime();
+          return t >= bounds.start.getTime() && t <= bounds.end.getTime();
+        })
+      : allLogs;
+
+    const weeklySalaries = bounds
+      ? allSalaries.filter((s) => {
+          const t = new Date(s.weekEndDate).getTime();
+          return t >= bounds.start.getTime() && t <= bounds.end.getTime();
+        })
+      : allSalaries;
+
+    const summary = this.computeWorkerSalaryMetrics(workLogs, weeklySalaries);
+
+    return { ...worker, workLogs, advances, weeklySalaries, summary };
+  }
+
+  async getSalarySummary(filter?: WorkerDateFilter) {
+    const bounds = this.getDateBounds(filter);
+
+    let workers: any[] = [];
+    let workLogs: any[] = [];
+    let weeklySalaries: any[] = [];
+
+    if (dbManager.isUsingPrisma()) {
+      [workers, workLogs, weeklySalaries] = await Promise.all([
+        prisma.worker.findMany(),
+        prisma.workerWorkLog.findMany({
+          where: bounds
+            ? { date: { gte: bounds.start, lte: bounds.end } }
+            : undefined,
+        }),
+        prisma.weeklySalary.findMany({
+          where: bounds
+            ? { weekEndDate: { gte: bounds.start, lte: bounds.end } }
+            : undefined,
+        }),
+      ]);
+    } else {
+      const store = dbManager.getRawStore();
+      workers = [...store.workers];
+      workLogs = bounds
+        ? store.workerWorkLogs.filter((l) => {
+            const t = new Date(l.date).getTime();
+            return t >= bounds.start.getTime() && t <= bounds.end.getTime();
+          })
+        : [...store.workerWorkLogs];
+      weeklySalaries = bounds
+        ? store.weeklySalaries.filter((s) => {
+            const t = new Date(s.weekEndDate).getTime();
+            return t >= bounds.start.getTime() && t <= bounds.end.getTime();
+          })
+        : [...store.weeklySalaries];
+    }
+
+    const totalWorkforce = workers.length;
+    const maleWorkers = workers.filter((w) => w.workerType === 'MALE');
+    const femaleWorkers = workers.filter((w) => w.workerType === 'FEMALE');
+    const totalOutstandingAdvance = workers.reduce(
+      (sum, w) => sum + (Number(w.outstandingAdvance) || 0),
+      0
+    );
+
+    const aggregateByCategory = (categoryWorkers: any[]) => {
+      let earned = 0;
+      let paid = 0;
+      let advanceAdjusted = 0;
+      let pending = 0;
+      let totalUnits = 0;
+      let workLogsCount = 0;
+
+      for (const w of categoryWorkers) {
+        const wLogs = workLogs.filter((l) => l.workerId === w.id);
+        const wSalaries = weeklySalaries.filter((s) => s.workerId === w.id);
+        const metrics = this.computeWorkerSalaryMetrics(wLogs, wSalaries);
+        earned += metrics.earned;
+        paid += metrics.paid;
+        advanceAdjusted += metrics.advanceAdjusted;
+        pending += metrics.pending;
+        totalUnits += metrics.totalUnits;
+        workLogsCount += metrics.workLogsCount;
+      }
+
+      return {
+        workerCount: categoryWorkers.length,
+        earned,
+        paid,
+        advanceAdjusted,
+        pending,
+        totalUnits,
+        workLogsCount,
+      };
+    };
+
+    return {
+      totalWorkforce,
+      totalMaleWorkers: maleWorkers.length,
+      totalFemaleWorkers: femaleWorkers.length,
+      totalOutstandingAdvance,
+      maleSalary: aggregateByCategory(maleWorkers),
+      femaleSalary: aggregateByCategory(femaleWorkers),
+      period: bounds ? { startDate: bounds.start, endDate: bounds.end } : null,
+    };
   }
 
   async create(data: {
@@ -275,6 +486,9 @@ export class WorkerService {
           rateApplied,
           totalEarnings,
           notes: data.notes || null,
+          salaryId: null,
+          salaryNumber: null,
+          isLocked: false,
         },
       });
     }
@@ -291,6 +505,9 @@ export class WorkerService {
       rateApplied,
       totalEarnings,
       notes: data.notes || '',
+      salaryId: null,
+      salaryNumber: null,
+      isLocked: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

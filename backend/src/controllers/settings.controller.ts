@@ -13,6 +13,9 @@ export const updateSettingsSchema = z.object({
   dateFormat: z.string().optional(),
   defaultMalePudiRate: z.number().nonnegative().optional(),
   defaultFemaleDailyWage: z.number().nonnegative().optional(),
+  payrollWeekStartDay: z
+    .enum(['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'])
+    .optional(),
   processingRates: z.record(z.string(), z.number()).optional(),
   expenseCategories: z.array(z.string()).optional(),
 });

@@ -118,6 +118,9 @@ export class SaleService {
       return await prisma.$transaction(async (tx) => {
         const batch = await tx.batch.findUnique({ where: { id: data.batchId } });
         if (!batch) throw new Error('Batch not found');
+        if (batch.isArchived) {
+          throw new Error(`Batch ${batch.batchNumber} is archived and cannot be sold.`);
+        }
 
         // Prevent selling more quantity than available stock
         if (quantitySold > batch.currentQuantity) {

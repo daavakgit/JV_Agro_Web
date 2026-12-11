@@ -1,5 +1,6 @@
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
+import { BatchConflictError, inventoryService } from './inventory.service.js';
 
 export class PurchaseService {
   async getAll(query?: {
@@ -8,33 +9,69 @@ export class PurchaseService {
     startDate?: string;
     endDate?: string;
     search?: string;
+    includeArchived?: boolean | string;
   }) {
+    const showArchived =
+      query?.includeArchived === true || query?.includeArchived === 'true';
+
     if (dbManager.isUsingPrisma()) {
-      const where: any = {};
-      if (query?.farmerId) where.farmerId = query.farmerId;
-      if (query?.paymentStatus) where.paymentStatus = query.paymentStatus;
+      const andClauses: any[] = [];
+      if (!showArchived) {
+        andClauses.push({
+          OR: [{ isArchived: false }, { isArchived: null }, { isArchived: { isSet: false } }],
+        });
+      }
+      if (query?.farmerId) andClauses.push({ farmerId: query.farmerId });
+      if (query?.paymentStatus) andClauses.push({ paymentStatus: query.paymentStatus });
       if (query?.startDate || query?.endDate) {
-        where.purchaseDate = {};
-        if (query.startDate) where.purchaseDate.gte = new Date(query.startDate);
-        if (query.endDate) where.purchaseDate.lte = new Date(query.endDate);
+        const dateCond: any = {};
+        if (query.startDate) dateCond.gte = new Date(query.startDate);
+        if (query.endDate) dateCond.lte = new Date(query.endDate);
+        andClauses.push({ purchaseDate: dateCond });
       }
       if (query?.search) {
-        where.OR = [
-          { purchaseNumber: { contains: query.search, mode: 'insensitive' } },
-          { farmerName: { contains: query.search, mode: 'insensitive' } },
-        ];
+        andClauses.push({
+          OR: [
+            { purchaseNumber: { contains: query.search, mode: 'insensitive' } },
+            { farmerName: { contains: query.search, mode: 'insensitive' } },
+          ],
+        });
       }
 
-      return prisma.purchase.findMany({
-        where,
-        include: { farmer: true, batches: true },
+      const list = await prisma.purchase.findMany({
+        where: andClauses.length > 0 ? { AND: andClauses } : {},
+        include: {
+          farmer: true,
+          batches: {
+            include: {
+              _count: {
+                select: {
+                  processingBatchItems: true,
+                  processingRecords: true,
+                  sales: true,
+                },
+              },
+            },
+          },
+        },
         orderBy: { purchaseDate: 'desc' },
+      });
+
+      return list.map((p: any) => {
+        const hasProcessingRecords = (p.batches || []).some(
+          (b: any) => (b._count?.processingBatchItems || 0) + (b._count?.processingRecords || 0) > 0
+        );
+        const hasSales = (p.batches || []).some((b: any) => (b._count?.sales || 0) > 0);
+        return { ...p, hasProcessingRecords, hasSales };
       });
     }
 
     const store = dbManager.getRawStore();
     let list = [...store.purchases];
 
+    if (!showArchived) {
+      list = list.filter((p) => !p.isArchived);
+    }
     if (query?.farmerId) {
       list = list.filter((p) => p.farmerId === query.farmerId);
     }
@@ -58,9 +95,22 @@ export class PurchaseService {
       );
     }
 
-    return list.sort(
-      (a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime()
-    );
+    return list
+      .map((p) => {
+        const batches = store.batches.filter((b) => b.purchaseId === p.id);
+        const hasProcessingRecords = batches.some(
+          (b) =>
+            (store.processingBatchItems || []).some((i) => i.sourceBatchId === b.id) ||
+            (store.processingRecords || []).some((r) => r.batchId === b.id)
+        );
+        const hasSales = batches.some((b) =>
+          (store.sales || []).some((s) => s.batchId === b.id)
+        );
+        return { ...p, batches, hasProcessingRecords, hasSales };
+      })
+      .sort(
+        (a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime()
+      );
   }
 
   async getById(id: string) {
@@ -107,11 +157,12 @@ export class PurchaseService {
     const purchaseAmount = tobaccoQuantity * ratePerUnit;
     const totalPurchaseCost =
       purchaseAmount + transportCost + truckRent + labourCost + otherExpenses;
-    const remainingPayment = Math.max(0, totalPurchaseCost - amountPaid);
+    // Remaining farmer payment is based strictly on leaf purchaseAmount (excludes truck rent, labour, and other expenses)
+    const remainingPayment = Math.max(0, purchaseAmount - amountPaid);
 
     let paymentStatus = data.paymentStatus;
     if (!paymentStatus) {
-      if (amountPaid >= totalPurchaseCost) paymentStatus = 'PAID';
+      if (amountPaid >= purchaseAmount) paymentStatus = 'PAID';
       else if (amountPaid > 0) paymentStatus = 'PARTIAL';
       else paymentStatus = 'PENDING';
     }
@@ -278,9 +329,342 @@ export class PurchaseService {
 
   async update(id: string, data: any) {
     if (dbManager.isUsingPrisma()) {
-      return prisma.purchase.update({
+      return await prisma.$transaction(async (tx) => {
+        const existing = await tx.purchase.findUnique({ where: { id } });
+        if (!existing) throw new Error('Purchase not found');
+
+        const farmerId = data.farmerId ?? existing.farmerId;
+        let farmerName = existing.farmerName;
+        if (data.farmerId && data.farmerId !== existing.farmerId) {
+          const farmer = await tx.farmer.findUnique({ where: { id: data.farmerId } });
+          if (!farmer) throw new Error('Farmer not found');
+          farmerName = farmer.name;
+        }
+
+        const tobaccoQuantity =
+          data.tobaccoQuantity !== undefined ? Number(data.tobaccoQuantity) : existing.tobaccoQuantity;
+        const ratePerUnit =
+          data.ratePerUnit !== undefined ? Number(data.ratePerUnit) : existing.ratePerUnit;
+        const quantityUnit = data.quantityUnit ?? existing.quantityUnit;
+        const transportCost =
+          data.transportCost !== undefined ? Number(data.transportCost) : existing.transportCost;
+        const truckRent =
+          data.truckRent !== undefined ? Number(data.truckRent) : existing.truckRent;
+        const labourCost =
+          data.labourCost !== undefined ? Number(data.labourCost) : existing.labourCost;
+        const otherExpenses =
+          data.otherExpenses !== undefined ? Number(data.otherExpenses) : existing.otherExpenses;
+        const amountPaid =
+          data.amountPaid !== undefined ? Number(data.amountPaid) : existing.amountPaid;
+
+        const purchaseAmount = tobaccoQuantity * ratePerUnit;
+        const totalPurchaseCost =
+          purchaseAmount + transportCost + truckRent + labourCost + otherExpenses;
+        const remainingPayment = Math.max(0, purchaseAmount - amountPaid);
+
+        let paymentStatus = data.paymentStatus;
+        if (
+          !paymentStatus ||
+          data.tobaccoQuantity !== undefined ||
+          data.ratePerUnit !== undefined ||
+          data.amountPaid !== undefined
+        ) {
+          if (amountPaid >= purchaseAmount) paymentStatus = 'PAID';
+          else if (amountPaid > 0) paymentStatus = 'PARTIAL';
+          else paymentStatus = 'PENDING';
+        }
+
+        const purchaseDate = data.purchaseDate ? new Date(data.purchaseDate) : existing.purchaseDate;
+
+        // Sync linked source batch if quantity/farmer/location/date changed
+        const qtyDelta = tobaccoQuantity - existing.tobaccoQuantity;
+        const linkedBatches = await tx.batch.findMany({ where: { purchaseId: id } });
+        for (const batch of linkedBatches) {
+          const nextCurrentQty = batch.currentQuantity + qtyDelta;
+          if (nextCurrentQty < 0) {
+            throw new Error(
+              `Cannot reduce quantity below ${existing.tobaccoQuantity - batch.currentQuantity} ${batch.quantityUnit} because stock from ${batch.batchNumber} has already been allocated or sold.`
+            );
+          }
+          await tx.batch.update({
+            where: { id: batch.id },
+            data: {
+              farmerName,
+              purchaseDate,
+              quantityUnit,
+              initialQuantity: Math.max(0, batch.initialQuantity + qtyDelta),
+              currentQuantity: nextCurrentQty,
+              ...(data.warehouseLocation !== undefined
+                ? { warehouseLocation: data.warehouseLocation }
+                : {}),
+            },
+          });
+        }
+
+        const updated = await tx.purchase.update({
+          where: { id },
+          data: {
+            farmerId,
+            farmerName,
+            purchaseDate,
+            tobaccoQuantity,
+            quantityUnit,
+            ratePerUnit,
+            purchaseAmount,
+            transportCost,
+            truckRent,
+            labourCost,
+            otherExpenses,
+            totalPurchaseCost,
+            amountPaid,
+            remainingPayment,
+            paymentStatus,
+            ...(data.notes !== undefined ? { notes: data.notes || null } : {}),
+          },
+        });
+
+        await tx.expense.updateMany({
+          where: { sourceModule: 'PURCHASES', sourceReferenceId: id },
+          data: {
+            expenseDate: purchaseDate,
+            amount: totalPurchaseCost,
+            description: `Tobacco Purchase ${existing.purchaseNumber} - ${tobaccoQuantity} ${quantityUnit} from ${farmerName}`,
+          },
+        });
+
+        return updated;
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.purchases.findIndex((p) => p.id === id);
+    if (idx === -1) throw new Error('Purchase not found');
+    const existing = store.purchases[idx];
+
+    const farmerId = data.farmerId ?? existing.farmerId;
+    let farmerName = existing.farmerName;
+    if (data.farmerId && data.farmerId !== existing.farmerId) {
+      const farmer = store.farmers.find((f) => f.id === data.farmerId);
+      if (!farmer) throw new Error('Farmer not found');
+      farmerName = farmer.name;
+    }
+
+    const tobaccoQuantity =
+      data.tobaccoQuantity !== undefined ? Number(data.tobaccoQuantity) : existing.tobaccoQuantity;
+    const ratePerUnit =
+      data.ratePerUnit !== undefined ? Number(data.ratePerUnit) : existing.ratePerUnit;
+    const quantityUnit = data.quantityUnit ?? existing.quantityUnit;
+    const transportCost =
+      data.transportCost !== undefined ? Number(data.transportCost) : existing.transportCost || 0;
+    const truckRent =
+      data.truckRent !== undefined ? Number(data.truckRent) : existing.truckRent || 0;
+    const labourCost =
+      data.labourCost !== undefined ? Number(data.labourCost) : existing.labourCost || 0;
+    const otherExpenses =
+      data.otherExpenses !== undefined ? Number(data.otherExpenses) : existing.otherExpenses || 0;
+    const amountPaid =
+      data.amountPaid !== undefined ? Number(data.amountPaid) : existing.amountPaid || 0;
+
+    const purchaseAmount = tobaccoQuantity * ratePerUnit;
+    const totalPurchaseCost =
+      purchaseAmount + transportCost + truckRent + labourCost + otherExpenses;
+    const remainingPayment = Math.max(0, purchaseAmount - amountPaid);
+
+    let paymentStatus = data.paymentStatus;
+    if (
+      !paymentStatus ||
+      data.tobaccoQuantity !== undefined ||
+      data.ratePerUnit !== undefined ||
+      data.amountPaid !== undefined
+    ) {
+      if (amountPaid >= purchaseAmount) paymentStatus = 'PAID';
+      else if (amountPaid > 0) paymentStatus = 'PARTIAL';
+      else paymentStatus = 'PENDING';
+    }
+
+    const purchaseDate = data.purchaseDate ?? existing.purchaseDate;
+    const qtyDelta = tobaccoQuantity - existing.tobaccoQuantity;
+    for (const batch of store.batches.filter((b) => b.purchaseId === id)) {
+      const nextCurrentQty = batch.currentQuantity + qtyDelta;
+      if (nextCurrentQty < 0) {
+        throw new Error(
+          `Cannot reduce quantity below ${existing.tobaccoQuantity - batch.currentQuantity} ${batch.quantityUnit} because stock from ${batch.batchNumber} has already been allocated or sold.`
+        );
+      }
+      batch.farmerName = farmerName;
+      batch.purchaseDate = purchaseDate;
+      batch.quantityUnit = quantityUnit;
+      batch.initialQuantity = Math.max(0, batch.initialQuantity + qtyDelta);
+      batch.currentQuantity = nextCurrentQty;
+      if (data.warehouseLocation !== undefined) {
+        batch.warehouseLocation = data.warehouseLocation;
+      }
+      batch.updatedAt = new Date().toISOString();
+    }
+
+    store.purchases[idx] = {
+      ...existing,
+      farmerId,
+      farmerName,
+      purchaseDate,
+      tobaccoQuantity,
+      quantityUnit,
+      ratePerUnit,
+      purchaseAmount,
+      transportCost,
+      truckRent,
+      labourCost,
+      otherExpenses,
+      totalPurchaseCost,
+      amountPaid,
+      remainingPayment,
+      paymentStatus,
+      ...(data.notes !== undefined ? { notes: data.notes } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    for (const exp of store.expenses.filter(
+      (e) => e.sourceModule === 'PURCHASES' && e.sourceReferenceId === id
+    )) {
+      exp.expenseDate = purchaseDate;
+      exp.amount = totalPurchaseCost;
+      exp.description = `Tobacco Purchase ${existing.purchaseNumber} - ${tobaccoQuantity} ${quantityUnit} from ${farmerName}`;
+      exp.updatedAt = new Date().toISOString();
+    }
+
+    dbManager.persist();
+    return store.purchases[idx];
+  }
+
+  async archive(id: string, data?: { reason?: string; recordedBy?: string }) {
+    const reason =
+      data?.reason?.trim() || 'Archived purchase and linked batch (processing history preserved)';
+    const recordedBy = data?.recordedBy || 'Admin';
+
+    if (dbManager.isUsingPrisma()) {
+      const purchase = await prisma.purchase.findUnique({
         where: { id },
-        data,
+        include: { batches: true },
+      });
+      if (!purchase) throw new Error('Purchase not found');
+      if (purchase.isArchived) {
+        throw new Error(`Purchase ${purchase.purchaseNumber} is already archived.`);
+      }
+
+      return prisma.$transaction(async (tx) => {
+        const updatedPurchase = await tx.purchase.update({
+          where: { id },
+          data: {
+            isArchived: true,
+            archivedAt: new Date(),
+            archiveReason: reason,
+          },
+        });
+
+        for (const b of purchase.batches || []) {
+          if (!b.isArchived) {
+            await tx.batch.update({
+              where: { id: b.id },
+              data: {
+                isArchived: true,
+                archivedAt: new Date(),
+                archivedBy: recordedBy,
+                archiveReason: reason,
+              },
+            });
+
+            await tx.batchEvent.create({
+              data: {
+                batchId: b.id,
+                eventType: 'ARCHIVED',
+                fromStatus: b.processingStatus,
+                toStatus: b.processingStatus,
+                description: `Batch ${b.batchNumber} archived along with ${purchase.purchaseNumber}: ${reason}. Processing history & financial records preserved.`,
+                recordedBy,
+              },
+            });
+          }
+        }
+
+        return updatedPurchase;
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.purchases.findIndex((p) => p.id === id);
+    if (idx === -1) throw new Error('Purchase not found');
+    const purchase = store.purchases[idx];
+    if (purchase.isArchived) {
+      throw new Error(`Purchase ${purchase.purchaseNumber} is already archived.`);
+    }
+
+    const nowIso = new Date().toISOString();
+    store.purchases[idx] = {
+      ...purchase,
+      isArchived: true,
+      archivedAt: nowIso,
+      archiveReason: reason,
+      updatedAt: nowIso,
+    };
+
+    for (const b of store.batches.filter((x) => x.purchaseId === id)) {
+      if (!b.isArchived) {
+        b.isArchived = true;
+        b.archivedAt = nowIso;
+        b.archivedBy = recordedBy;
+        b.archiveReason = reason;
+        b.updatedAt = nowIso;
+        store.batchEvents.push({
+          id: dbManager.generateId(),
+          batchId: b.id,
+          eventType: 'ARCHIVED',
+          fromStatus: b.processingStatus,
+          toStatus: b.processingStatus,
+          quantityChanged: 0,
+          description: `Batch ${b.batchNumber} archived along with ${purchase.purchaseNumber}: ${reason}. Processing history & financial records preserved.`,
+          recordedBy,
+          createdAt: nowIso,
+        });
+      }
+    }
+
+    dbManager.persist();
+    return store.purchases[idx];
+  }
+
+  async delete(id: string) {
+    if (dbManager.isUsingPrisma()) {
+      const purchase = await prisma.purchase.findUnique({
+        where: { id },
+        include: { batches: true },
+      });
+      if (!purchase) throw new Error('Purchase not found');
+
+      const linkedBatches = purchase.batches || [];
+      for (const b of linkedBatches) {
+        const deps = await inventoryService.getBatchDependencySummary(b.id);
+        if (deps.hasProcessingRecords) {
+          throw new BatchConflictError(
+            'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+          );
+        }
+        if (deps.hasSales) {
+          throw new BatchConflictError(
+            'This batch has sales records and cannot be deleted. You can archive this batch instead.'
+          );
+        }
+      }
+
+      const batchIds = linkedBatches.map((b) => b.id);
+      return prisma.$transaction(async (tx) => {
+        if (batchIds.length > 0) {
+          await tx.batchEvent.deleteMany({ where: { batchId: { in: batchIds } } });
+          await tx.batch.deleteMany({ where: { id: { in: batchIds } } });
+        }
+        await tx.expense.deleteMany({
+          where: { sourceModule: 'PURCHASES', sourceReferenceId: id },
+        });
+        return tx.purchase.delete({ where: { id } });
       });
     }
 
@@ -288,31 +672,28 @@ export class PurchaseService {
     const idx = store.purchases.findIndex((p) => p.id === id);
     if (idx === -1) throw new Error('Purchase not found');
 
-    store.purchases[idx] = {
-      ...store.purchases[idx],
-      ...data,
-      updatedAt: new Date().toISOString(),
-    };
-    dbManager.persist();
-    return store.purchases[idx];
-  }
+    const linkedBatches = store.batches.filter((b) => b.purchaseId === id);
+    for (const b of linkedBatches) {
+      const deps = await inventoryService.getBatchDependencySummary(b.id);
+      if (deps.hasProcessingRecords) {
+        throw new BatchConflictError(
+          'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+        );
+      }
+      if (deps.hasSales) {
+        throw new BatchConflictError(
+          'This batch has sales records and cannot be deleted. You can archive this batch instead.'
+        );
+      }
+    }
 
-  async delete(id: string) {
-    if (dbManager.isUsingPrisma()) {
-      await prisma.batch.deleteMany({ where: { purchaseId: id } });
-      await prisma.expense.deleteMany({ where: { sourceModule: 'PURCHASES', sourceReferenceId: id } });
-      return prisma.purchase.delete({ where: { id } });
-    }
-    const store = dbManager.getRawStore();
-    const idx = store.purchases.findIndex((p) => p.id === id);
-    if (idx !== -1) {
-      const deleted = store.purchases.splice(idx, 1)[0];
-      store.batches = store.batches.filter((b) => b.purchaseId !== id);
-      store.expenses = store.expenses.filter((e) => e.sourceReferenceId !== id);
-      dbManager.persist();
-      return deleted;
-    }
-    throw new Error('Purchase not found');
+    const batchIdSet = new Set(linkedBatches.map((b) => b.id));
+    const deleted = store.purchases.splice(idx, 1)[0];
+    store.batches = store.batches.filter((b) => b.purchaseId !== id);
+    store.batchEvents = store.batchEvents.filter((e) => !batchIdSet.has(e.batchId));
+    store.expenses = store.expenses.filter((e) => e.sourceReferenceId !== id);
+    dbManager.persist();
+    return deleted;
   }
 }
 

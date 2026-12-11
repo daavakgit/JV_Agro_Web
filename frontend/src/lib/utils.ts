@@ -66,10 +66,12 @@ export function exportToCSV(filename: string, rows: Record<string, any>[]) {
 export const INVENTORY_STATUSES = [
   'Purchased',
   'Stored in Warehouse',
+  'In Processing',
   'Urikkaradhu',
   'Perikkaradhu',
-  'Pudi Katturadhu',
-  'Ambram Processing',
+  'Pudi Katra',
+  'Karupatti',
+  'Ambram',
   'Muttai Kattudhal',
   'Ready for Sale',
   'Sold',
@@ -78,9 +80,9 @@ export const INVENTORY_STATUSES = [
 export const PROCESSING_STAGES = [
   'Urikkaradhu',
   'Perikkaradhu',
-  'Pudi Kattudhal',
-  'Ambram Pottu Maathudhal',
+  'Pudi Katra',
+  'Karupatti',
+  'Ambram',
   'Muttai Kattudhal',
-  'Muttai Maathudhal',
 ];
 

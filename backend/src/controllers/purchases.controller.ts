@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { purchaseService } from '../services/purchase.service.js';
+import { BatchConflictError } from '../services/inventory.service.js';
+import { AuthenticatedRequest } from '../types/index.js';
 
 export const createPurchaseSchema = z.object({
   farmerId: z.string().min(1, 'Farmer is required'),
@@ -19,8 +21,19 @@ export const createPurchaseSchema = z.object({
 });
 
 export const updatePurchaseSchema = z.object({
+  farmerId: z.string().min(1).optional(),
+  purchaseDate: z.string().min(1).optional(),
+  tobaccoQuantity: z.number().positive('Quantity must be greater than zero').optional(),
+  quantityUnit: z.string().optional(),
+  ratePerUnit: z.number().positive('Rate per unit must be greater than zero').optional(),
+  transportCost: z.number().nonnegative().optional(),
+  truckRent: z.number().nonnegative().optional(),
+  labourCost: z.number().nonnegative().optional(),
+  otherExpenses: z.number().nonnegative().optional(),
   amountPaid: z.number().nonnegative().optional(),
+  remainingPayment: z.number().nonnegative().optional(),
   paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional(),
+  warehouseLocation: z.string().optional(),
   notes: z.string().optional(),
 });
 
@@ -69,12 +82,29 @@ export class PurchasesController {
     }
   }
 
+  async archive(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const archived = await purchaseService.archive(String(req.params.id), {
+        reason: req.body?.reason,
+        recordedBy: req.user?.name || 'Admin',
+      });
+      res.status(200).json({
+        success: true,
+        message: 'Purchase and linked inventory batch archived. Processing history and financial records preserved.',
+        data: archived,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
   async delete(req: Request, res: Response): Promise<void> {
     try {
       await purchaseService.delete(String(req.params.id));
-      res.status(200).json({ success: true, message: 'Purchase record deleted' });
+      res.status(200).json({ success: true, message: 'Purchase record and unused batch deleted' });
     } catch (error: any) {
-      res.status(400).json({ success: false, message: error.message });
+      const status = error instanceof BatchConflictError ? 409 : 400;
+      res.status(status).json({ success: false, message: error.message });
     }
   }
 }

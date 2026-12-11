@@ -43,9 +43,18 @@ export class WorkersController {
     }
   }
 
+  async getSalarySummary(req: Request, res: Response): Promise<void> {
+    try {
+      const summary = await workerService.getSalarySummary(req.query as any);
+      res.status(200).json({ success: true, data: summary });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
   async getById(req: Request, res: Response): Promise<void> {
     try {
-      const worker = await workerService.getById(String(req.params.id));
+      const worker = await workerService.getById(String(req.params.id), req.query as any);
       if (!worker) {
         res.status(404).json({ success: false, message: 'Worker not found' });
         return;

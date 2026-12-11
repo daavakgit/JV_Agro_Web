@@ -30,6 +30,61 @@
   background: #245C3A;
 }
 
+/* Smooth directional page transitions for paginated tables */
+@keyframes jvPageSlideNext {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes jvPageSlidePrev {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes jvRowCascade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.jv-page-next {
+  animation: jvPageSlideNext 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.jv-page-prev {
+  animation: jvPageSlidePrev 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.jv-stagger-row {
+  animation: jvRowCascade 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--row-delay, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jv-page-next,
+  .jv-page-prev,
+  .jv-stagger-row {
+    animation: none !important;
+  }
+}
+
 /* Print Styles for Invoices, Payslips, and Business Reports */
 @media print {
   .no-print {

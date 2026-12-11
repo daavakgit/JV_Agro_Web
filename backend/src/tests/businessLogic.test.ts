@@ -10,6 +10,13 @@ import { saleService } from '../services/sale.service.js';
 import { dashboardService } from '../services/dashboard.service.js';
 import { reportService } from '../services/report.service.js';
 import { workTypeService } from '../services/workType.service.js';
+import { processingService } from '../services/processing.service.js';
+import { settingService } from '../services/setting.service.js';
+import {
+  getPayrollWeekForDate,
+  addDaysYmd,
+  normalizeWeekStartDay,
+} from '../utils/payrollPeriod.js';
 
 async function runTests() {
   console.log('🧪 Running J&V AGRO INDUSTRIES Business Logic & Financial Verification Suite...\n');
@@ -33,12 +40,23 @@ async function runTests() {
     amountPaid: 20000,
   });
 
-  assert.strictEqual(testPurchase.purchaseAmount, 30000, 'Purchase Amount must equal 200 * 150 = 30000');
+  assert.strictEqual(testPurchase.purchaseAmount, 30000, 'Purchase Amount (Farmer Cost) must equal 200 * 150 = 30000');
   assert.strictEqual(testPurchase.labourCost, 1000, 'Labour Cost must equal 1000');
   assert.strictEqual(testPurchase.totalPurchaseCost, 31750, 'Total Cost must equal 30000 + 500 + 1000 + 250 = 31750');
-  assert.strictEqual(testPurchase.remainingPayment, 11750, 'Remaining due must be 11750');
+  assert.strictEqual(testPurchase.remainingPayment, 10000, 'Remaining farmer due must be 30000 - 20000 = 10000 (excluding truck/labour/other)');
   assert.strictEqual(testPurchase.paymentStatus, 'PARTIAL', 'Payment status must auto-set to PARTIAL');
-  console.log('✅ Test 1 Passed: Tobacco purchase formulas & payment status calculation verified.');
+
+  // Verify Edit Purchase updates costs, farmer balance, and linked batch
+  const editedPurchase = await purchaseService.update(testPurchase.id, {
+    truckRent: 700,
+    labourCost: 1200,
+    otherExpenses: 300,
+    amountPaid: 30000,
+  });
+  assert.strictEqual(editedPurchase.totalPurchaseCost, 32200, 'Updated Total Cost must equal 30000 + 700 + 1200 + 300 = 32200');
+  assert.strictEqual(editedPurchase.remainingPayment, 0, 'Farmer balance must be 0 once Farmer Cost (30000) is paid');
+  assert.strictEqual(editedPurchase.paymentStatus, 'PAID', 'Payment status must auto-update to PAID');
+  console.log('✅ Test 1 Passed: Tobacco purchase formulas, farmer cost separation, edit & payment status verified.');
 
   // Verify auto-created batch
   const allBatches = await inventoryService.getAll();
@@ -109,25 +127,77 @@ async function runTests() {
   });
 
   // Give ₹2,500 advance
+  const settings = await settingService.get();
+  const weekDay = normalizeWeekStartDay(settings.payrollWeekStartDay);
+  const test4Week = getPayrollWeekForDate('2026-11-04', weekDay);
+
   await advanceService.create({
     workerId: testWorker.id,
     amount: 2500,
-    date: '2026-11-01',
+    date: test4Week.weekStartDate,
     reason: 'QA Advance Test',
   });
 
-  // Worker earns 100 pudi * ₹5 = ₹500 gross (< ₹2,500 advance!)
+  // Log 100 pudi * ₹5 = ₹500 gross inside the configured payroll week
+  await workerService.logWork({
+    workerId: testWorker.id,
+    date: test4Week.weekStartDate,
+    workType: 'Urikkaradhu',
+    unitsCount: 100,
+    rateApplied: 5,
+    notes: 'QA Test 4 pudi log',
+  });
+
+  // Preview must NOT auto-deduct entire advance; defaults to 0 until MD chooses recovery
+  const test4PreviewDefault = await salaryService.previewCalculation(
+    testWorker.id,
+    test4Week.weekStartDate,
+    test4Week.weekEndDate,
+    undefined,
+    500
+  );
+  assert.strictEqual(
+    test4PreviewDefault.workLogsReferenceAmount,
+    500,
+    'Logged work reference must reflect 500'
+  );
+  assert.strictEqual(
+    test4PreviewDefault.advanceRecovery,
+    0,
+    'Advance recovery must default to 0 (must NOT automatically deduct full advance)'
+  );
+  assert.strictEqual(
+    test4PreviewDefault.netSalary,
+    500,
+    'Default preview Net Salary must remain 500 when recovery is 0'
+  );
+
+  // Attempting recovery > gross salary (600 > 500) must be blocked
+  let overGrossBlocked = false;
+  try {
+    await salaryService.generateWeeklySalary({
+      workerId: testWorker.id,
+      weekStartDate: test4Week.weekStartDate,
+      weekEndDate: test4Week.weekEndDate,
+      advanceRecovery: 600,
+    });
+  } catch {
+    overGrossBlocked = true;
+  }
+  assert.strictEqual(overGrossBlocked, true, 'Advance recovery exceeding gross salary must be rejected');
+
+  // Worker earns 100 pudi * ₹5 = ₹500 gross (< ₹2,500 advance!); MD chooses to recover ₹500
   const salary1 = await salaryService.generateWeeklySalary({
     workerId: testWorker.id,
-    weekStartDate: '2026-11-01',
-    weekEndDate: '2026-11-07',
-    totalWork: 100,
-    grossSalary: 500,
+    weekStartDate: test4Week.weekStartDate,
+    weekEndDate: test4Week.weekEndDate,
     newAdvance: 0,
+    advanceRecovery: 500,
     amountPaid: 0,
   });
 
-  assert.strictEqual(salary1.advanceDeduction, 500, 'Advance deduction must equal min(500, 2500) = 500');
+  assert(salary1, 'Salary1 must be created');
+  assert.strictEqual(salary1.advanceDeduction, 500, 'Advance recovery must equal MD selected ₹500');
   assert.strictEqual(salary1.netSalary, 0, 'Net payable salary must NOT be negative (must be 0)');
   assert.strictEqual(salary1.outstandingAdvance, 2000, 'Remaining ₹2,000 advance must carry forward');
 
@@ -139,16 +209,14 @@ async function runTests() {
   try {
     await salaryService.generateWeeklySalary({
       workerId: testWorker.id,
-      weekStartDate: '2026-11-01',
-      weekEndDate: '2026-11-07',
-      totalWork: 100,
-      grossSalary: 500,
+      weekStartDate: test4Week.weekStartDate,
+      weekEndDate: test4Week.weekEndDate,
     });
   } catch {
     duplicateBlocked = true;
   }
   assert.strictEqual(duplicateBlocked, true, 'Duplicate weekly salary for same worker & week must be blocked');
-  console.log('✅ Test 4 Passed: Weekly salary advance carry-forward, non-negative safeguard & duplicate blocking verified.');
+  console.log('✅ Test 4 Passed: Non-auto advance recovery, over-gross block, carry-forward & duplicate check verified.');
 
   // TEST 5: Karuppatti Calculation
   const testKar = await karuppattiService.create({
@@ -268,13 +336,848 @@ async function runTests() {
   await workTypeService.delete(customWt.id);
   console.log('✅ Test 7 Passed: Dynamic Processing Work Types CRUD, protection, retention & deactivation verified.');
 
+  // TEST 8: Combined Multi-Farmer Processing Batch Workflow
+  const pf1 = await farmerService.create({ name: 'PB Farmer Alpha', phone: '+91 90000 11111', village: 'Alpha' });
+  const pf2 = await farmerService.create({ name: 'PB Farmer Beta', phone: '+91 90000 22222', village: 'Beta' });
+  const pp1 = await purchaseService.create({
+    farmerId: pf1.id,
+    purchaseDate: '2026-12-08',
+    tobaccoQuantity: 600,
+    ratePerUnit: 140,
+    amountPaid: 84000,
+  });
+  const pp2 = await purchaseService.create({
+    farmerId: pf2.id,
+    purchaseDate: '2026-12-08',
+    tobaccoQuantity: 400,
+    ratePerUnit: 150,
+    amountPaid: 60000,
+  });
+
+  const avail = await processingService.getAvailableSourceBatches();
+  const srcB1 = avail.find((b) => b.purchaseId === pp1.id)!;
+  const srcB2 = avail.find((b) => b.purchaseId === pp2.id)!;
+  assert(srcB1 && srcB2, 'Both farmer purchase batches must appear in available sources');
+
+  // Partial allocation (350/600 from B1) + full allocation (400/400 from B2)
+  const pb = await processingService.createProcessingBatch({
+    items: [
+      { sourceBatchId: srcB1.id, allocatedQuantity: 350 },
+      { sourceBatchId: srcB2.id, allocatedQuantity: 400 },
+    ],
+    warehouseLocation: 'Processing Floor 1',
+    notes: 'Combined Grade-A blend',
+  });
+  assert(pb && /^PB-\d{3,}$/.test(pb.batchCode), 'Processing batch code must follow PB-001 format');
+  assert.strictEqual(pb!.totalQuantity, 750, 'Total combined quantity must equal 350 + 400 = 750');
+  assert.strictEqual(pb!.items.length, 2, 'Source traceability items must preserve both farmer batches');
+
+  const updatedB1 = await inventoryService.getById(srcB1.id);
+  const updatedB2 = await inventoryService.getById(srcB2.id);
+  assert.strictEqual(updatedB1?.currentQuantity, 250, 'Partial allocation must leave 250 Kg in source batch B1');
+  assert.strictEqual(updatedB2?.currentQuantity, 0, 'Full allocation must leave 0 Kg in source batch B2');
+
+  // Prevent over-allocation / duplicate allocation of already-allocated stock
+  let overAllocBlocked = false;
+  try {
+    await processingService.createProcessingBatch({
+      items: [{ sourceBatchId: srcB1.id, allocatedQuantity: 300 }], // only 250 left!
+    });
+  } catch {
+    overAllocBlocked = true;
+  }
+  assert.strictEqual(overAllocBlocked, true, 'Over-allocation beyond remaining stock must be blocked');
+
+  // Record stages against Processing Batch
+  const s1 = await processingService.recordBatchStage(pb!.id, {
+    processingStage: 'Urikkaradhu',
+    processingDate: '2026-12-08',
+    quantity: 750,
+    maleWorkers: 3,
+    femaleWorkers: 5,
+    labourRate: 4.5,
+    otherExpenses: 200,
+    notes: 'Stripping completed',
+  });
+  assert.strictEqual(s1.record.totalLabourCost, 3375, 'Labour cost must equal 750 * 4.5 = 3375');
+
+  const s2 = await processingService.recordBatchStage(pb!.id, {
+    processingStage: 'Muttai Kattudhal',
+    processingDate: '2026-12-08',
+    quantity: 720,
+    maleWorkers: 4,
+    femaleWorkers: 2,
+    labourRate: 7,
+    otherExpenses: 300,
+    notes: 'Final muttai packing',
+  });
+  assert.strictEqual(
+    s2.processingBatch?.totalProcessingExpense,
+    3375 + 200 + 5040 + 300,
+    'Total processing expense must sum all stage labour + other expenses (8915)'
+  );
+
+  // Complete Processing Batch -> creates Ready for Sale output inventory
+  const completed = await processingService.completeProcessingBatch(pb!.id, {
+    finalProcessedQuantity: 720,
+    warehouseLocation: 'Dispatch Bay 1',
+  });
+  assert.strictEqual(completed.processingBatch?.status, 'COMPLETED', 'Batch status must be COMPLETED');
+  assert.strictEqual(completed.outputBatch.currentQuantity, 720, 'Output batch must hold 720 Kg');
+  assert.strictEqual(completed.outputBatch.processingStatus, 'Ready for Sale', 'Output batch must be Ready for Sale');
+
+  // Sell from completed output batch
+  const pbSale = await saleService.create({
+    batchId: completed.outputBatch.id,
+    saleDate: '2026-12-08',
+    customerName: 'Combined Batch Buyer',
+    quantitySold: 200,
+    ratePerUnit: 310,
+  });
+  const afterSaleOut = await inventoryService.getById(completed.outputBatch.id);
+  assert.strictEqual(afterSaleOut?.currentQuantity, 520, 'Sale must deduct 200 Kg from completed output batch');
+
+  // Clean up Test 8 records from local store
+  await saleService.delete(pbSale.id);
+  const dbStore = (await import('../lib/db.js')).default;
+  const raw = dbStore.getRawStore();
+  raw.batches = raw.batches.filter((b) => b.id !== completed.outputBatch.id);
+  raw.processingRecords = raw.processingRecords.filter((r) => r.processingBatchId !== pb!.id);
+  raw.processingBatchItems = raw.processingBatchItems.filter((i) => i.processingBatchId !== pb!.id);
+  raw.processingBatches = raw.processingBatches.filter((b) => b.id !== pb!.id);
+  raw.expenses = raw.expenses.filter((e) => e.relatedBatchNumber !== pb!.batchCode);
+  dbStore.persist();
+  await purchaseService.delete(pp1.id);
+  await purchaseService.delete(pp2.id);
+  await farmerService.delete(pf1.id);
+  await farmerService.delete(pf2.id);
+  console.log('✅ Test 8 Passed: Combined Multi-Farmer Processing Batch workflow, partial allocation & completion verified.');
+
   // Clean up test records so demo seed remains clean
   await karuppattiService.delete(testKar.id);
   await workerService.delete(testWorker.id);
   await purchaseService.delete(testPurchase.id);
   await farmerService.delete(testFarmer.id);
 
-  console.log('\n🎉 ALL 7 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
+  // Clean up any leftover Test 9 workers from interrupted runs
+  const existingWorkers = await workerService.getAll();
+  const dbMgrPre = (await import('../lib/db.js')).default;
+  const prismaPre = (await import('../lib/prisma.js')).default;
+  for (const w of existingWorkers) {
+    if (w.name === 'QA Summary Male' || w.name === 'QA Summary Female') {
+      if (dbMgrPre.isUsingPrisma()) {
+        const sIds = (await prismaPre.weeklySalary.findMany({ where: { workerId: w.id }, select: { id: true } })).map((x) => x.id);
+        if (sIds.length > 0) {
+          await prismaPre.expense.deleteMany({ where: { sourceReferenceId: { in: sIds } } });
+        }
+      }
+      await workerService.delete(w.id);
+    }
+  }
+
+  // TEST 9: Workforce Salary Summary (Male Piece-Rate vs Female Daily-Wage) & Worker Modal Date Filters
+  const todayStr = new Date().toISOString().split('T')[0];
+  const oldDateStr = '2025-01-15';
+  const currentPayrollWeek = getPayrollWeekForDate(todayStr, weekDay);
+
+  const baselineToday = await workerService.getSalarySummary({ datePreset: 'TODAY' });
+  const baselineWeek = await workerService.getSalarySummary({
+    datePreset: 'CUSTOM',
+    startDate: currentPayrollWeek.weekStartDate,
+    endDate: currentPayrollWeek.weekEndDate,
+  });
+  const baselineAll = await workerService.getSalarySummary({ datePreset: 'ALL' });
+
+  const qMale = await workerService.create({
+    name: 'QA Summary Male',
+    phone: '+91 98888 00001',
+    workerType: 'MALE',
+    wageCalculationType: 'PUDI_COUNT',
+    defaultRate: 6,
+    initialAdvance: 100,
+  });
+  const qFemale = await workerService.create({
+    name: 'QA Summary Female',
+    phone: '+91 98888 00002',
+    workerType: 'FEMALE',
+    wageCalculationType: 'DAILY_WAGE',
+    defaultRate: 400,
+    initialAdvance: 0,
+  });
+
+  // Male logs: 100 pudi today (600) + 50 pudi old date (300)
+  await workerService.logWork({
+    workerId: qMale.id,
+    date: todayStr,
+    workType: 'Urikkaradhu',
+    unitsCount: 100,
+    rateApplied: 6,
+    notes: 'Today pudi work',
+  });
+  await workerService.logWork({
+    workerId: qMale.id,
+    date: oldDateStr,
+    workType: 'Urikkaradhu',
+    unitsCount: 50,
+    rateApplied: 6,
+    notes: 'Historical pudi work',
+  });
+
+  // Female logs: 1 day today (400), pay ₹250 via weekly salary statement
+  await workerService.logWork({
+    workerId: qFemale.id,
+    date: todayStr,
+    workType: 'Perikkaradhu',
+    unitsCount: 1,
+    rateApplied: 400,
+    notes: 'Today daily wage',
+  });
+  const femaleSal = await salaryService.generateWeeklySalary({
+    workerId: qFemale.id,
+    weekStartDate: currentPayrollWeek.weekStartDate,
+    weekEndDate: currentPayrollWeek.weekEndDate,
+    newAdvance: 0,
+    amountPaid: 250,
+    notes: 'Partial wage payout',
+  });
+
+  // 1) Verify TODAY salary summary deltas (earned from today's logs)
+  const afterToday = await workerService.getSalarySummary({ datePreset: 'TODAY' });
+  assert.strictEqual(
+    afterToday.totalWorkforce - baselineToday.totalWorkforce,
+    2,
+    'Workforce count must increase by 2'
+  );
+  assert.strictEqual(
+    afterToday.maleSalary.earned - baselineToday.maleSalary.earned,
+    600,
+    'TODAY male earned salary must only count today work log (600)'
+  );
+  assert.strictEqual(
+    afterToday.femaleSalary.earned - baselineToday.femaleSalary.earned,
+    400,
+    'TODAY female earned salary must equal 400'
+  );
+
+  // Verify payroll-week CUSTOM summary captures the current weekly salary slip payment (250 paid, 150 pending)
+  const afterWeek = await workerService.getSalarySummary({
+    datePreset: 'CUSTOM',
+    startDate: currentPayrollWeek.weekStartDate,
+    endDate: currentPayrollWeek.weekEndDate,
+  });
+  assert.strictEqual(
+    afterWeek.femaleSalary.paid - baselineWeek.femaleSalary.paid,
+    250,
+    'Payroll week female paid salary must equal 250'
+  );
+  assert.strictEqual(
+    afterWeek.femaleSalary.pending - baselineWeek.femaleSalary.pending,
+    150,
+    'Payroll week female pending salary must equal 150'
+  );
+
+  // 2) Verify ALL TIME salary summary includes historical male log (600 + 300 = 900)
+  const afterAll = await workerService.getSalarySummary({ datePreset: 'ALL' });
+  assert.strictEqual(
+    afterAll.maleSalary.earned - baselineAll.maleSalary.earned,
+    900,
+    'ALL male earned salary must sum today + historical work logs (900)'
+  );
+
+  // 3) Verify isolated worker details modal API & date filter
+  const maleTodayDetail = await workerService.getById(qMale.id, { datePreset: 'TODAY' });
+  assert.strictEqual(maleTodayDetail?.workLogs.length, 1, 'Worker detail TODAY filter must return only 1 log');
+  assert.strictEqual(maleTodayDetail?.summary.earned, 600, 'Worker detail TODAY earned must be 600');
+  assert(
+    maleTodayDetail?.workLogs.every((l: any) => l.workerId === qMale.id),
+    'Worker detail logs must belong strictly to selected worker'
+  );
+
+  const maleCustomDetail = await workerService.getById(qMale.id, {
+    datePreset: 'CUSTOM',
+    startDate: '2025-01-01',
+    endDate: '2025-01-31',
+  });
+  assert.strictEqual(maleCustomDetail?.workLogs.length, 1, 'Custom Jan 2025 filter must isolate historical log');
+  assert.strictEqual(maleCustomDetail?.summary.earned, 300, 'Custom Jan 2025 earned must be 300');
+
+  const femaleWeekDetail = await workerService.getById(qFemale.id, {
+    datePreset: 'CUSTOM',
+    startDate: currentPayrollWeek.weekStartDate,
+    endDate: currentPayrollWeek.weekEndDate,
+  });
+  assert.strictEqual(femaleWeekDetail?.summary.paid, 250, 'Female detail paid must be 250');
+  assert.strictEqual(femaleWeekDetail?.summary.pending, 150, 'Female detail pending must be 150');
+
+  // Cleanup Test 9 temporary records & generated expense
+  const dbMgr = (await import('../lib/db.js')).default;
+  const prismaClient = (await import('../lib/prisma.js')).default;
+  if (dbMgr.isUsingPrisma() && femaleSal) {
+    await prismaClient.expense.deleteMany({ where: { sourceReferenceId: femaleSal.id } });
+  } else if (femaleSal) {
+    const rawS = dbMgr.getRawStore();
+    rawS.expenses = rawS.expenses.filter((e) => e.sourceReferenceId !== femaleSal.id);
+    dbMgr.persist();
+  }
+  await workerService.delete(qMale.id);
+  await workerService.delete(qFemale.id);
+  console.log('✅ Test 9 Passed: Male/Female Salary Summary & Worker Details Modal Date Filtering verified.');
+
+  // TEST 10: Payroll Period Alignment, Overlap Prevention, Work-Log Locking & Historical Overlap Audit
+  for (const w of await workerService.getAll()) {
+    if (w.name === 'QA Payroll Lock Worker') {
+      await workerService.delete(w.id);
+    }
+  }
+  const pWorker = await workerService.create({
+    name: 'QA Payroll Lock Worker',
+    phone: '+91 96666 00001',
+    workerType: 'FEMALE',
+    wageCalculationType: 'DAILY_WAGE',
+    defaultRate: 400,
+    initialAdvance: 0,
+  });
+
+  const week1 = getPayrollWeekForDate('2026-10-07', weekDay);
+  const week2Start = addDaysYmd(week1.weekEndDate, 1);
+  const week2 = getPayrollWeekForDate(week2Start, weekDay);
+
+  const wLog1 = await workerService.logWork({
+    workerId: pWorker.id,
+    date: addDaysYmd(week1.weekStartDate, 1),
+    workType: 'Urikkaradhu',
+    unitsCount: 1,
+    rateApplied: 400,
+  });
+  const wLog2 = await workerService.logWork({
+    workerId: pWorker.id,
+    date: addDaysYmd(week1.weekStartDate, 2),
+    workType: 'Perikkaradhu',
+    unitsCount: 1,
+    rateApplied: 400,
+  });
+  await workerService.logWork({
+    workerId: pWorker.id,
+    date: addDaysYmd(week2.weekStartDate, 1),
+    workType: 'Urikkaradhu',
+    unitsCount: 1,
+    rateApplied: 400,
+  });
+
+  // A) Reject non-aligned / wrong-span period (e.g. Wed-Tue 03/12-09/12 style)
+  let nonAlignedBlocked = false;
+  try {
+    await salaryService.generateWeeklySalary({
+      workerId: pWorker.id,
+      weekStartDate: addDaysYmd(week1.weekStartDate, 1),
+      weekEndDate: addDaysYmd(week1.weekEndDate, 1),
+    });
+  } catch {
+    nonAlignedBlocked = true;
+  }
+  assert.strictEqual(nonAlignedBlocked, true, 'Non-aligned payroll week dates must be rejected by backend');
+
+  // B) Generate Week 1 salary -> calculates 2 logs = ₹800 and locks both work logs
+  const pSal1 = await salaryService.generateWeeklySalary({
+    workerId: pWorker.id,
+    weekStartDate: week1.weekStartDate,
+    weekEndDate: week1.weekEndDate,
+    amountPaid: 800,
+  });
+  assert.strictEqual(pSal1.grossSalary, 800, 'Week 1 gross must equal 2 * 400 = 800');
+  assert.strictEqual(pSal1.workLogs.length, 2, 'Week 1 slip must lock both work logs');
+  assert(
+    pSal1.workLogs.every((l: any) => l.isLocked === true && l.salaryId === pSal1.id),
+    'Included work logs must be locked with salaryId'
+  );
+
+  // C) Preview for Week 1 now shows conflict & 0 eligible logs, 2 settled logs
+  const pPreview = await salaryService.previewCalculation(
+    pWorker.id,
+    week1.weekStartDate,
+    week1.weekEndDate
+  );
+  assert.strictEqual(pPreview.hasConflict, true, 'Re-previewing settled week must flag conflict');
+  assert.strictEqual(pPreview.eligibleLogs.length, 0, 'Settled week must have 0 eligible logs');
+  assert.strictEqual(pPreview.alreadySettledLogs.length, 2, 'Settled week must show 2 locked logs');
+
+  // D) Reject direct duplicate workLogIds submission across consecutive Week 2
+  let duplicateLogBlocked = false;
+  try {
+    await salaryService.generateWeeklySalary({
+      workerId: pWorker.id,
+      weekStartDate: week2.weekStartDate,
+      weekEndDate: week2.weekEndDate,
+      workLogIds: [wLog1.id, wLog2.id],
+    });
+  } catch {
+    duplicateLogBlocked = true;
+  }
+  assert.strictEqual(duplicateLogBlocked, true, 'Re-using already locked work logs must be blocked');
+
+  // E) Consecutive non-overlapping Week 2 succeeds cleanly with its own ₹400 log
+  const pSal2 = await salaryService.generateWeeklySalary({
+    workerId: pWorker.id,
+    weekStartDate: week2.weekStartDate,
+    weekEndDate: week2.weekEndDate,
+    amountPaid: 400,
+  });
+  assert.strictEqual(pSal2.grossSalary, 400, 'Consecutive Week 2 gross must equal ₹400');
+
+  // F) Historical Overlap Audit checks without failing
+  const auditReport = await salaryService.getOverlapAudit();
+  assert(Array.isArray(auditReport.cases), 'Overlap audit report must return cases array');
+
+  // Cleanup Test 10 temporary records
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.expense.deleteMany({
+      where: { sourceReferenceId: { in: [pSal1.id, pSal2.id] } },
+    });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.expenses = rawS.expenses.filter(
+      (e) => e.sourceReferenceId !== pSal1.id && e.sourceReferenceId !== pSal2.id
+    );
+    dbMgr.persist();
+  }
+  await workerService.delete(pWorker.id);
+  console.log('✅ Test 10 Passed: Non-overlapping payroll cycle, work-log locking, duplicate block & overlap audit verified.');
+
+  // TEST 11: Managing Director Manual Advance Recovery, Multiple Mid-Week Advances & FIFO Ledger
+  for (const w of await workerService.getAll()) {
+    if (w.name === 'QA Recovery Worker' || w.name === 'QA ZeroAdv Worker') {
+      if (dbMgr.isUsingPrisma()) {
+        const sIds = (await prismaClient.weeklySalary.findMany({ where: { workerId: w.id }, select: { id: true } })).map((x) => x.id);
+        if (sIds.length > 0) await prismaClient.expense.deleteMany({ where: { sourceReferenceId: { in: sIds } } });
+      }
+      await workerService.delete(w.id);
+    }
+  }
+
+  const rWorker = await workerService.create({
+    name: 'QA Recovery Worker',
+    phone: '+91 94444 00001',
+    workerType: 'FEMALE',
+    wageCalculationType: 'DAILY_WAGE',
+    defaultRate: 400,
+    initialAdvance: 0,
+  });
+  const zeroAdvWorker = await workerService.create({
+    name: 'QA ZeroAdv Worker',
+    phone: '+91 94444 00002',
+    workerType: 'MALE',
+    wageCalculationType: 'PUDI_COUNT',
+    defaultRate: 5,
+    initialAdvance: 0,
+  });
+
+  const rwWeek1 = getPayrollWeekForDate('2026-08-12', weekDay);
+  const rwWeek2 = getPayrollWeekForDate(addDaysYmd(rwWeek1.weekEndDate, 1), weekDay);
+
+  // Worker earns ₹2,800 (7 * 400) in Week 1, receives TWO advances (₹1,000 + ₹1,200 = ₹2,200) on different days
+  await workerService.logWork({
+    workerId: rWorker.id,
+    date: addDaysYmd(rwWeek1.weekStartDate, 1),
+    workType: 'Urikkaradhu',
+    unitsCount: 7,
+    rateApplied: 400,
+  });
+  await advanceService.create({
+    workerId: rWorker.id,
+    amount: 1000,
+    date: addDaysYmd(rwWeek1.weekStartDate, 2),
+    paymentMethod: 'CASH',
+    notes: 'Tuesday advance',
+  });
+  await advanceService.create({
+    workerId: rWorker.id,
+    amount: 1200,
+    date: addDaysYmd(rwWeek1.weekStartDate, 4),
+    paymentMethod: 'UPI',
+    notes: 'Thursday advance',
+  });
+
+  // Preview Week 1 with manual Weekly Salary Amount 2800: Previous = 0, Advances = 2200, Recovery = 1000
+  const rwPreview1 = await salaryService.previewCalculation(
+    rWorker.id,
+    rwWeek1.weekStartDate,
+    rwWeek1.weekEndDate,
+    undefined,
+    2800,
+    0,
+    1000
+  );
+  assert.strictEqual(rwPreview1.grossSalary, 2800);
+  assert.strictEqual(rwPreview1.previousAdvanceBalance, 0, 'Previous advance must be 0 (no double counting)');
+  assert.strictEqual(rwPreview1.advancesGivenDuringWeek, 2200, 'Week advances must sum 1000 + 1200 = 2200');
+  assert.strictEqual(rwPreview1.totalAdvance, 2200);
+  assert.strictEqual(rwPreview1.advanceRecovery, 1000);
+  assert.strictEqual(rwPreview1.netSalary, 1800, 'Net Payable = 2800 - 1000 = 1800');
+  assert.strictEqual(rwPreview1.remainingAdvanceBalance, 1200, 'Remaining Advance = 2200 - 1000 = 1200');
+
+  // Cannot recover more than Total Outstanding Advance (e.g. 2500 > 2200)
+  let overAdvBlocked = false;
+  try {
+    await salaryService.generateWeeklySalary({
+      workerId: rWorker.id,
+      weekStartDate: rwWeek1.weekStartDate,
+      weekEndDate: rwWeek1.weekEndDate,
+      grossSalary: 2800,
+      advanceRecovery: 2500,
+    });
+  } catch {
+    overAdvBlocked = true;
+  }
+  assert.strictEqual(overAdvBlocked, true, 'Recovery exceeding Total Outstanding Advance must fail');
+
+  // Finalize Week 1 with manual ₹2,800 salary & ₹1,000 advance deduction
+  const rwSal1 = await salaryService.generateWeeklySalary({
+    workerId: rWorker.id,
+    weekStartDate: rwWeek1.weekStartDate,
+    weekEndDate: rwWeek1.weekEndDate,
+    grossSalary: 2800,
+    advanceRecovery: 1000,
+    amountPaid: 1800,
+  });
+  assert.strictEqual(rwSal1.netSalary, 1800);
+  assert.strictEqual(rwSal1.advanceDeduction, 1000);
+  assert.strictEqual(rwSal1.outstandingAdvance, 1200);
+
+  // Week 2 WITHOUT any work logs: manual Weekly Salary = ₹3,500, Previous Advance = ₹1,200, Recovery = ₹500
+  const rwPreview2 = await salaryService.previewCalculation(
+    rWorker.id,
+    rwWeek2.weekStartDate,
+    rwWeek2.weekEndDate,
+    undefined,
+    3500,
+    0,
+    500
+  );
+  assert.strictEqual(rwPreview2.hasConflict, false, 'Manual salary without work logs must be allowed');
+  assert.strictEqual(rwPreview2.grossSalary, 3500);
+  assert.strictEqual(rwPreview2.previousAdvanceBalance, 1200, 'Carried-forward ₹1,200 must become Week 2 Previous Balance');
+  assert.strictEqual(rwPreview2.advancesGivenDuringWeek, 0);
+  assert.strictEqual(rwPreview2.netSalary, 3000, 'Week 2 Net Payable = 3500 - 500 = 3000');
+  assert.strictEqual(rwPreview2.remainingAdvanceBalance, 700, 'Week 2 Remaining Advance = 1200 - 500 = 700');
+
+  const rwSal2 = await salaryService.generateWeeklySalary({
+    workerId: rWorker.id,
+    weekStartDate: rwWeek2.weekStartDate,
+    weekEndDate: rwWeek2.weekEndDate,
+    grossSalary: 3500,
+    advanceRecovery: 500,
+    amountPaid: 3000,
+  });
+  assert.strictEqual(rwSal2.netSalary, 3000);
+  assert.strictEqual(rwSal2.outstandingAdvance, 700);
+
+  // Check worker advance ledger accuracy
+  const ledger = await advanceService.getWorkerLedger(rWorker.id);
+  assert.strictEqual(ledger.summary.totalAdvancesIssued, 2200);
+  assert.strictEqual(ledger.summary.totalRecoveredFromSalary, 1500);
+  assert.strictEqual(ledger.summary.currentOutstandingAdvance, 700);
+
+  // Zero-advance male worker without work logs can still have manual salary, but fails if advanceRecovery > 0
+  let zeroAdvRecoveryBlocked = false;
+  try {
+    await salaryService.generateWeeklySalary({
+      workerId: zeroAdvWorker.id,
+      weekStartDate: rwWeek1.weekStartDate,
+      weekEndDate: rwWeek1.weekEndDate,
+      grossSalary: 1500,
+      advanceRecovery: 100,
+    });
+  } catch {
+    zeroAdvRecoveryBlocked = true;
+  }
+  assert.strictEqual(zeroAdvRecoveryBlocked, true, 'Worker with ₹0 advance cannot have > 0 recovery');
+
+  // Verify weekly sheet lists ALL active workers as READY even with 0 work logs
+  const sheetCheck = await salaryService.getWeeklyPayrollSheet(
+    rwWeek2.weekStartDate,
+    rwWeek2.weekEndDate
+  );
+  const zeroWorkerRow = sheetCheck.rows.find((r: any) => r.workerId === zeroAdvWorker.id);
+  assert.strictEqual(zeroWorkerRow?.rowState, 'READY', 'Worker with 0 logs must still be READY for manual Enter Salary');
+
+  // Verify worker-wise salary details API returns daily breakdown, advance breakdown & actual stored history rows
+  const detailCheck = await salaryService.getWorkerSalaryDetails(
+    rWorker.id,
+    rwWeek1.weekStartDate,
+    rwWeek1.weekEndDate
+  );
+  assert.strictEqual(detailCheck.dailyWorkRecords.length, 1, 'Week 1 detail must include daily work log');
+  assert.strictEqual(detailCheck.dailyWorkRecords[0].isSettled, true, 'Settled work log must be flagged isSettled');
+  assert.strictEqual(detailCheck.settlementState.rowState, 'SETTLED', 'Exact week with 0 unsettled logs must be SETTLED');
+  assert(detailCheck.historyRows.length >= 4, 'History must include both weekly salary slips and both advance entries');
+
+  // Adding a brand-new unsettled work log in Week 1 makes that new log READY without unblocking settled log #1
+  await workerService.logWork({
+    workerId: rWorker.id,
+    date: addDaysYmd(rwWeek1.weekStartDate, 5),
+    workType: 'Urikkaradhu',
+    unitsCount: 1,
+    rateApplied: 450,
+  });
+  const detailWithNewWork = await salaryService.getWorkerSalaryDetails(
+    rWorker.id,
+    rwWeek1.weekStartDate,
+    rwWeek1.weekEndDate
+  );
+  assert.strictEqual(detailWithNewWork.settlementState.canPayNewSalary, true, 'New unsettled work log must allow new settlement');
+  assert.strictEqual(detailWithNewWork.earningsSummary.unsettledEarnings, 450, 'Only new unsettled log (₹450) should be counted');
+  assert.strictEqual(detailWithNewWork.earningsSummary.settledEarnings, 2800, 'Previously settled log (₹2,800) must remain settled');
+
+  // Cleanup Test 11 temporary records
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.expense.deleteMany({
+      where: { sourceReferenceId: { in: [rwSal1.id, rwSal2.id] } },
+    });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.expenses = rawS.expenses.filter(
+      (e) => e.sourceReferenceId !== rwSal1.id && e.sourceReferenceId !== rwSal2.id
+    );
+    dbMgr.persist();
+  }
+  await workerService.delete(rWorker.id);
+  await workerService.delete(zeroAdvWorker.id);
+  console.log('✅ Test 11 Passed: Editable MD advance recovery, multi-day advances & FIFO advance ledger verified.');
+
+  // TEST 12: Safe Batch/Purchase Deletion vs Archiving with Processing History
+  const archFarmer = await farmerService.create({
+    name: 'QA Archive Farmer',
+    phone: '+91 90000 55555',
+    village: 'ArchiveVille',
+  });
+  const unusedPur = await purchaseService.create({
+    farmerId: archFarmer.id,
+    purchaseDate: '2026-12-11',
+    tobaccoQuantity: 100,
+    ratePerUnit: 120,
+    amountPaid: 12000,
+  });
+  const linkedPur = await purchaseService.create({
+    farmerId: archFarmer.id,
+    purchaseDate: '2026-12-11',
+    tobaccoQuantity: 500,
+    ratePerUnit: 130,
+    amountPaid: 65000,
+  });
+
+  // A) Deleting unused purchase & batch must succeed cleanly
+  await purchaseService.delete(unusedPur.id);
+  const checkDeletedPur = await purchaseService.getById(unusedPur.id);
+  assert.strictEqual(checkDeletedPur, null, 'Unused purchase must be permanently deleted');
+
+  // B) Allocate linked batch to a Processing Batch -> creates BatchToProcessingBatchItem relation
+  const linkedAvail = await processingService.getAvailableSourceBatches();
+  const linkedSrcBatch = linkedAvail.find((b) => b.purchaseId === linkedPur.id)!;
+  assert(linkedSrcBatch, 'Linked batch must be available before archiving');
+
+  const testPb = await processingService.createProcessingBatch({
+    items: [{ sourceBatchId: linkedSrcBatch.id, allocatedQuantity: 200 }],
+    notes: 'QA Test 12 relation check',
+  });
+  await processingService.recordBatchStage(testPb!.id, {
+    processingStage: 'Urikkaradhu',
+    processingDate: '2026-12-11',
+    quantity: 200,
+    maleWorkers: 2,
+    femaleWorkers: 2,
+    labourRate: 5,
+  });
+
+  // C) Attempting to delete linked Purchase or Inventory Batch must throw friendly conflict message
+  let purDeleteErr = '';
+  try {
+    await purchaseService.delete(linkedPur.id);
+  } catch (err: any) {
+    purDeleteErr = err.message;
+  }
+  assert.strictEqual(
+    purDeleteErr,
+    'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+  );
+
+  let batchDeleteErr = '';
+  try {
+    await inventoryService.delete(linkedSrcBatch.id);
+  } catch (err: any) {
+    batchDeleteErr = err.message;
+  }
+  assert.strictEqual(
+    batchDeleteErr,
+    'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+  );
+
+  // D) Archive the purchase & batch -> hidden from active lists & available sources, while processing history stays intact
+  await purchaseService.archive(linkedPur.id, {
+    reason: 'QA archive test',
+    recordedBy: 'QA Admin',
+  });
+
+  const activeBatches = await inventoryService.getAll();
+  assert(!activeBatches.some((b) => b.id === linkedSrcBatch.id), 'Archived batch must not appear in default active inventory');
+  const archivedIncluded = await inventoryService.getAll({ includeArchived: true });
+  const archivedRow = archivedIncluded.find((b) => b.id === linkedSrcBatch.id);
+  assert.strictEqual(archivedRow?.isArchived, true, 'Archived batch must appear when includeArchived=true');
+
+  const availAfterArchive = await processingService.getAvailableSourceBatches();
+  assert(!availAfterArchive.some((b) => b.id === linkedSrcBatch.id), 'Archived batch cannot be allocated to new processing batches');
+
+  // Verify Processing History & Batch Audit Timeline remain 100% accessible after archiving
+  const pbAfterArchive = await processingService.getBatchById(testPb!.id);
+  assert.strictEqual(pbAfterArchive?.items.length, 1, 'ProcessingBatchItem must remain intact after batch archive');
+  assert.strictEqual(pbAfterArchive?.processingRecords.length, 1, 'ProcessingRecord history must remain intact after batch archive');
+  const batchDetailAfterArchive = await inventoryService.getById(linkedSrcBatch.id);
+  assert(
+    batchDetailAfterArchive?.batchEvents.some((e: any) => e.eventType === 'ARCHIVED'),
+    'Batch audit timeline must record ARCHIVED event'
+  );
+
+  // Cleanup Test 12 records cleanly
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.expense.deleteMany({
+      where: {
+        OR: [
+          { sourceReferenceId: testPb!.id },
+          { relatedBatchNumber: testPb!.batchCode },
+          { sourceReferenceId: linkedPur.id },
+        ],
+      },
+    });
+    await prismaClient.processingBatch.delete({ where: { id: testPb!.id } });
+    await prismaClient.batchEvent.deleteMany({ where: { batchId: linkedSrcBatch.id } });
+    await prismaClient.batch.delete({ where: { id: linkedSrcBatch.id } });
+    await prismaClient.purchase.delete({ where: { id: linkedPur.id } });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.processingRecords = rawS.processingRecords.filter((r) => r.processingBatchId !== testPb!.id);
+    rawS.processingBatchItems = rawS.processingBatchItems.filter((i) => i.processingBatchId !== testPb!.id);
+    rawS.processingBatches = rawS.processingBatches.filter((b) => b.id !== testPb!.id);
+    rawS.expenses = rawS.expenses.filter(
+      (e) =>
+        e.sourceReferenceId !== testPb!.id &&
+        e.relatedBatchNumber !== testPb!.batchCode &&
+        e.sourceReferenceId !== linkedPur.id
+    );
+    rawS.batchEvents = rawS.batchEvents.filter((e) => e.batchId !== linkedSrcBatch.id);
+    rawS.batches = rawS.batches.filter((b) => b.id !== linkedSrcBatch.id);
+    rawS.purchases = rawS.purchases.filter((p) => p.id !== linkedPur.id);
+    dbMgr.persist();
+  }
+  await farmerService.delete(archFarmer.id);
+  console.log('✅ Test 12 Passed: Batch deletion conflict block, safe archiving & processing history preservation verified.');
+
+  // =========================================================================
+  // TEST 13: Orphaned EXP-SAL-* Expense Collision Safety on Confirm & Pay Salary
+  // =========================================================================
+  const w13 = await workerService.create({
+    name: 'Test Expense Collision Worker',
+    phone: '9888877713',
+    workerType: 'FEMALE',
+    wageCalculationType: 'DAILY_WAGE',
+    defaultRate: 400,
+  });
+
+  await workerService.logWork({
+    workerId: w13.id,
+    date: '2026-12-07',
+    workType: 'Urikkaradhu',
+    unitsCount: 1,
+    rateApplied: 400,
+  });
+
+  // Pre-seed a conflicting expense matching the next EXP-SAL-SAL-YYYY-NNNN
+  const nextSalNumPreview = await (salaryService as any).generateNextSalaryNumber();
+  const conflictingExpNum = `EXP-SAL-${nextSalNumPreview}`;
+  let seededConflictExpId = '';
+  if (dbMgr.isUsingPrisma()) {
+    const existingExp = await prismaClient.expense.findUnique({
+      where: { expenseNumber: conflictingExpNum },
+    });
+    if (!existingExp) {
+      const seeded = await prismaClient.expense.create({
+        data: {
+          expenseNumber: conflictingExpNum,
+          expenseDate: new Date(),
+          category: 'Worker Salaries',
+          amount: 100,
+          description: 'QA Test 13 simulated orphan expense',
+          paymentMethod: 'CASH',
+          isAutoGenerated: true,
+          sourceModule: 'SALARIES',
+          sourceReferenceId: '000000000000000000000013',
+        },
+      });
+      seededConflictExpId = seeded.id;
+    }
+  } else {
+    const rawS = dbMgr.getRawStore();
+    if (!rawS.expenses.some((e) => e.expenseNumber === conflictingExpNum)) {
+      seededConflictExpId = dbMgr.generateId();
+      rawS.expenses.push({
+        id: seededConflictExpId,
+        expenseNumber: conflictingExpNum,
+        expenseDate: new Date().toISOString(),
+        category: 'Worker Salaries',
+        amount: 100,
+        description: 'QA Test 13 simulated orphan expense',
+        paymentMethod: 'CASH',
+        isAutoGenerated: true,
+        sourceModule: 'SALARIES',
+        sourceReferenceId: 'orphan-13',
+        notes: '',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      dbMgr.persist();
+    }
+  }
+
+  // Confirm & Pay partial amount first (250 out of 400), then balance payout (150)
+  const sal13 = await salaryService.generateWeeklySalary({
+    workerId: w13.id,
+    weekStartDate: '2026-12-07',
+    weekEndDate: '2026-12-13',
+    grossSalary: 400,
+    advanceRecovery: 0,
+    amountPaid: 250,
+    paymentMethod: 'CASH',
+  });
+  assert(sal13, 'Salary generation must succeed even when EXP-SAL-* base number already exists');
+  assert.strictEqual(sal13!.amountPaid, 250);
+
+  const sal13Paid = await salaryService.markPaid(sal13!.id, 150, 'Balance payout', 'UPI');
+  assert.strictEqual(sal13Paid?.paymentStatus, 'PAID', 'Partial salary must transition to PAID after balance payout');
+
+  // Cleanup Test 13 rows
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.expense.deleteMany({
+      where: {
+        OR: [
+          { sourceReferenceId: sal13!.id },
+          ...(seededConflictExpId ? [{ id: seededConflictExpId }] : []),
+        ],
+      },
+    });
+    await prismaClient.workerWorkLog.deleteMany({ where: { workerId: w13.id } });
+    await prismaClient.weeklySalary.deleteMany({ where: { id: sal13!.id } });
+    await prismaClient.worker.delete({ where: { id: w13.id } });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.expenses = rawS.expenses.filter(
+      (e) => e.sourceReferenceId !== sal13!.id && e.id !== seededConflictExpId
+    );
+    rawS.workerWorkLogs = rawS.workerWorkLogs.filter((l) => l.workerId !== w13.id);
+    rawS.weeklySalaries = rawS.weeklySalaries.filter((s) => s.id !== sal13!.id);
+    rawS.workers = rawS.workers.filter((w) => w.id !== w13.id);
+    dbMgr.persist();
+  }
+  console.log('✅ Test 13 Passed: Expense_expenseNumber_key collision protection on Confirm & Pay Salary verified.');
+
+  console.log('\n🎉 ALL 13 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
 }
 
 runTests()
