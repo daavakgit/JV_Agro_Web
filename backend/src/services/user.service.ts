@@ -40,6 +40,8 @@ export class UserService {
           role: true,
           permissions: true,
           status: true,
+          workerId: true,
+          mustChangePassword: true,
           lastLogin: true,
           createdAt: true,
           updatedAt: true,
@@ -56,8 +58,11 @@ export class UserService {
     username: string;
     email: string;
     password: string;
-    role?: 'ADMIN' | 'STAFF';
+    role?: 'ADMIN' | 'STAFF' | 'WORKER';
     permissions?: string[];
+    status?: 'ACTIVE' | 'INACTIVE';
+    workerId?: string | null;
+    mustChangePassword?: boolean;
   }) {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(data.password, salt);
@@ -79,6 +84,8 @@ export class UserService {
             'settings',
             'users',
           ]
+        : role === 'WORKER'
+        ? []
         : [
             'farmers',
             'purchases',
@@ -99,7 +106,9 @@ export class UserService {
           passwordHash,
           role,
           permissions,
-          status: 'ACTIVE',
+          status: data.status || 'ACTIVE',
+          workerId: data.workerId || null,
+          mustChangePassword: Boolean(data.mustChangePassword),
         },
       });
     }
@@ -113,7 +122,9 @@ export class UserService {
       passwordHash,
       role,
       permissions,
-      status: 'ACTIVE',
+      status: data.status || 'ACTIVE',
+      workerId: data.workerId || null,
+      mustChangePassword: Boolean(data.mustChangePassword),
       lastLogin: null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -129,10 +140,12 @@ export class UserService {
     data: {
       name?: string;
       email?: string;
-      role?: 'ADMIN' | 'STAFF';
+      role?: 'ADMIN' | 'STAFF' | 'WORKER';
       permissions?: string[];
       status?: 'ACTIVE' | 'INACTIVE';
       password?: string;
+      workerId?: string | null;
+      mustChangePassword?: boolean;
     }
   ) {
     let passwordHash: string | undefined;
@@ -150,6 +163,10 @@ export class UserService {
           ...(data.role ? { role: data.role } : {}),
           ...(data.permissions ? { permissions: data.permissions } : {}),
           ...(data.status ? { status: data.status } : {}),
+          ...(data.workerId !== undefined ? { workerId: data.workerId } : {}),
+          ...(data.mustChangePassword !== undefined
+            ? { mustChangePassword: data.mustChangePassword }
+            : {}),
           ...(passwordHash ? { passwordHash } : {}),
         },
       });
@@ -166,6 +183,10 @@ export class UserService {
       ...(data.role ? { role: data.role } : {}),
       ...(data.permissions ? { permissions: data.permissions } : {}),
       ...(data.status ? { status: data.status } : {}),
+      ...(data.workerId !== undefined ? { workerId: data.workerId } : {}),
+      ...(data.mustChangePassword !== undefined
+        ? { mustChangePassword: data.mustChangePassword }
+        : {}),
       ...(passwordHash ? { passwordHash } : {}),
       updatedAt: new Date().toISOString(),
     };

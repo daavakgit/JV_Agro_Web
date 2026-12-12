@@ -1,6 +1,6 @@
 import { Request } from 'express';
 
-export type UserRole = 'ADMIN' | 'STAFF';
+export type UserRole = 'ADMIN' | 'STAFF' | 'WORKER';
 
 export type PermissionKey =
   | 'farmers'
@@ -23,6 +23,8 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   permissions: string[];
+  workerId?: string | null;
+  mustChangePassword?: boolean;
 }
 
 export interface AuthenticatedRequest extends Request {

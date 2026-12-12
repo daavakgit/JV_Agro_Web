@@ -10,7 +10,24 @@ export const createWorkerSchema = z.object({
   defaultRate: z.number().nonnegative().optional(),
   initialAdvance: z.number().nonnegative().optional(),
   joiningDate: z.string().optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   notes: z.string().optional(),
+  enableLogin: z.boolean().optional(),
+  username: z.string().optional(),
+  temporaryPassword: z.string().optional(),
+});
+
+export const createWorkerAccountSchema = z.object({
+  username: z.string().min(3, 'Username must be at least 3 characters'),
+  temporaryPassword: z.string().min(6, 'Temporary password must be at least 6 characters'),
+});
+
+export const resetWorkerPasswordSchema = z.object({
+  temporaryPassword: z.string().min(6, 'Temporary password must be at least 6 characters'),
+});
+
+export const workerAccountStatusSchema = z.object({
+  status: z.enum(['ACTIVE', 'INACTIVE']),
 });
 
 export const updateWorkerSchema = z.object({
@@ -99,6 +116,51 @@ export class WorkersController {
         ...req.body,
       });
       res.status(201).json({ success: true, message: 'Daily work logged successfully', data: log });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async createAccount(req: Request, res: Response): Promise<void> {
+    try {
+      const account = await workerService.createLoginAccount(String(req.params.id), req.body);
+      res.status(201).json({
+        success: true,
+        message: `Worker login account "@${account?.username}" created successfully`,
+        data: account,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async resetPassword(req: Request, res: Response): Promise<void> {
+    try {
+      const account = await workerService.resetWorkerPassword(
+        String(req.params.id),
+        req.body.temporaryPassword
+      );
+      res.status(200).json({
+        success: true,
+        message: 'Worker temporary password reset successfully. Worker must change password on next login.',
+        data: account,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async setAccountStatus(req: Request, res: Response): Promise<void> {
+    try {
+      const account = await workerService.setLoginAccountStatus(
+        String(req.params.id),
+        req.body.status
+      );
+      res.status(200).json({
+        success: true,
+        message: `Worker account status set to ${req.body.status}`,
+        data: account,
+      });
     } catch (error: any) {
       res.status(400).json({ success: false, message: error.message });
     }

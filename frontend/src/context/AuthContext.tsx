@@ -9,9 +9,11 @@ export interface UserProfile {
   name: string;
   username: string;
   email: string;
-  role: 'ADMIN' | 'STAFF';
+  role: 'ADMIN' | 'STAFF' | 'WORKER';
   permissions: string[];
   status: string;
+  workerId?: string | null;
+  mustChangePassword?: boolean;
 }
 
 interface AuthContextType {
@@ -19,6 +21,7 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   isAdmin: boolean;
+  isWorker: boolean;
   hasPermission: (permission: string) => boolean;
   login: (token: string, user: UserProfile) => void;
   logout: () => void;
@@ -70,7 +73,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('jv_agro_user', JSON.stringify(newUser));
     setToken(newToken);
     setUser(newUser);
-    router.push('/dashboard');
+    if (newUser.role === 'WORKER') {
+      router.push(newUser.mustChangePassword ? '/worker/change-password' : '/worker');
+    } else {
+      router.push('/dashboard');
+    }
   };
 
   const logout = () => {
@@ -95,16 +102,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const isAdmin = user?.role === 'ADMIN';
+  const isWorker = user?.role === 'WORKER';
 
   const hasPermission = (permission: string) => {
-    if (!user) return false;
+    if (!user || user.role === 'WORKER') return false;
     if (user.role === 'ADMIN') return true;
     return Array.isArray(user.permissions) && user.permissions.includes(permission);
   };
 
   return (
     <AuthContext.Provider
-      value={{ user, token, loading, isAdmin, hasPermission, login, logout, refreshUser }}
+      value={{ user, token, loading, isAdmin, isWorker, hasPermission, login, logout, refreshUser }}
     >
       {children}
     </AuthContext.Provider>

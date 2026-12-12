@@ -1,6 +1,21 @@
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 import { workTypeService } from './workType.service.js';
+import { userService } from './user.service.js';
+
+const toSafeLoginAccount = (u: any) =>
+  u
+    ? {
+        id: u.id,
+        username: u.username,
+        status: u.status,
+        mustChangePassword: Boolean(u.mustChangePassword),
+        lastLogin: u.lastLogin || null,
+      }
+    : null;
+
+const makeWorkerInternalEmail = (username: string) =>
+  `${username.toLowerCase().trim()}@worker.jvagro.local`;
 
 export interface WorkerDateFilter {
   datePreset?: 'ALL' | 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM';
@@ -100,14 +115,31 @@ export class WorkerService {
         ];
       }
 
-      return prisma.worker.findMany({
+      const rows = await prisma.worker.findMany({
         where,
         include: {
           workLogs: { orderBy: { date: 'desc' }, take: 10 },
           advances: { orderBy: { date: 'desc' }, take: 10 },
           weeklySalaries: { orderBy: { weekEndDate: 'desc' }, take: 10 },
+          userAccounts: {
+            select: {
+              id: true,
+              username: true,
+              status: true,
+              mustChangePassword: true,
+              lastLogin: true,
+            },
+          },
         },
         orderBy: { name: 'asc' },
+      });
+
+      return rows.map((w: any) => {
+        const { userAccounts, ...rest } = w;
+        return {
+          ...rest,
+          loginAccount: toSafeLoginAccount(userAccounts?.[0]),
+        };
       });
     }
 
@@ -140,7 +172,14 @@ export class WorkerService {
         .filter((s) => s.workerId === w.id)
         .sort((a, b) => new Date(b.weekEndDate).getTime() - new Date(a.weekEndDate).getTime())
         .slice(0, 10);
-      return { ...w, workLogs, advances, weeklySalaries };
+      const linkedUser = store.users.find((u) => u.workerId === w.id);
+      return {
+        ...w,
+        workLogs,
+        advances,
+        weeklySalaries,
+        loginAccount: toSafeLoginAccount(linkedUser),
+      };
     });
   }
 
@@ -154,6 +193,15 @@ export class WorkerService {
           workLogs: { orderBy: { date: 'desc' } },
           advances: { orderBy: { date: 'desc' } },
           weeklySalaries: { orderBy: { weekEndDate: 'desc' } },
+          userAccounts: {
+            select: {
+              id: true,
+              username: true,
+              status: true,
+              mustChangePassword: true,
+              lastLogin: true,
+            },
+          },
         },
       });
       if (!worker) return null;
@@ -173,12 +221,14 @@ export class WorkerService {
         : worker.weeklySalaries;
 
       const summary = this.computeWorkerSalaryMetrics(filteredLogs, filteredSalaries);
+      const { userAccounts, ...workerBase } = worker as any;
 
       return {
-        ...worker,
+        ...workerBase,
         workLogs: filteredLogs,
         weeklySalaries: filteredSalaries,
         summary,
+        loginAccount: toSafeLoginAccount(userAccounts?.[0]),
       };
     }
 
@@ -211,8 +261,16 @@ export class WorkerService {
       : allSalaries;
 
     const summary = this.computeWorkerSalaryMetrics(workLogs, weeklySalaries);
+    const linkedUser = store.users.find((u) => u.workerId === id);
 
-    return { ...worker, workLogs, advances, weeklySalaries, summary };
+    return {
+      ...worker,
+      workLogs,
+      advances,
+      weeklySalaries,
+      summary,
+      loginAccount: toSafeLoginAccount(linkedUser),
+    };
   }
 
   async getSalarySummary(filter?: WorkerDateFilter) {
@@ -311,7 +369,11 @@ export class WorkerService {
     defaultRate?: number;
     initialAdvance?: number;
     joiningDate?: string;
+    status?: 'ACTIVE' | 'INACTIVE';
     notes?: string;
+    enableLogin?: boolean;
+    username?: string;
+    temporaryPassword?: string;
   }) {
     const defaultRate =
       data.defaultRate !== undefined
@@ -323,6 +385,23 @@ export class WorkerService {
       data.wageCalculationType ||
       (data.workerType === 'MALE' ? 'PUDI_COUNT' : 'DAILY_WAGE');
     const initialAdvance = Number(data.initialAdvance || 0);
+    const workerStatus = data.status || 'ACTIVE';
+
+    const cleanUsername = data.username?.trim().toLowerCase() || '';
+    const tempPassword = data.temporaryPassword?.trim() || '';
+
+    if (data.enableLogin) {
+      if (!cleanUsername || cleanUsername.length < 3 || /\s/.test(cleanUsername)) {
+        throw new Error('Username must be at least 3 characters with no spaces.');
+      }
+      if (!tempPassword || tempPassword.length < 6) {
+        throw new Error('Temporary password must be at least 6 characters.');
+      }
+      const existingAccount = await userService.findByEmailOrUsername(cleanUsername);
+      if (existingAccount) {
+        throw new Error(`Username "${cleanUsername}" is already taken. Please choose a different username.`);
+      }
+    }
 
     if (dbManager.isUsingPrisma()) {
       const worker = await prisma.worker.create({
@@ -333,7 +412,7 @@ export class WorkerService {
           wageCalculationType,
           defaultRate,
           outstandingAdvance: initialAdvance,
-          status: 'ACTIVE',
+          status: workerStatus,
           joiningDate: data.joiningDate ? new Date(data.joiningDate) : new Date(),
           notes: data.notes?.trim() || null,
         },
@@ -353,7 +432,31 @@ export class WorkerService {
         });
       }
 
-      return worker;
+      let createdUser: any = null;
+      if (data.enableLogin) {
+        try {
+          createdUser = await userService.create({
+            name: worker.name,
+            username: cleanUsername,
+            email: makeWorkerInternalEmail(cleanUsername),
+            password: tempPassword,
+            role: 'WORKER',
+            permissions: [],
+            status: workerStatus,
+            workerId: worker.id,
+            mustChangePassword: true,
+          });
+        } catch (err) {
+          // Clean up created worker so partial enrollment never leaves an inconsistent record
+          await prisma.worker.delete({ where: { id: worker.id } }).catch(() => {});
+          throw err;
+        }
+      }
+
+      return {
+        ...worker,
+        loginAccount: toSafeLoginAccount(createdUser),
+      };
     }
 
     const store = dbManager.getRawStore();
@@ -366,7 +469,7 @@ export class WorkerService {
       wageCalculationType,
       defaultRate,
       outstandingAdvance: initialAdvance,
-      status: 'ACTIVE',
+      status: workerStatus,
       joiningDate: data.joiningDate || new Date().toISOString(),
       notes: data.notes?.trim() || '',
       createdAt: new Date().toISOString(),
@@ -392,8 +495,115 @@ export class WorkerService {
       });
     }
 
+    let createdUser: any = null;
+    if (data.enableLogin) {
+      createdUser = await userService.create({
+        name: newWorker.name,
+        username: cleanUsername,
+        email: makeWorkerInternalEmail(cleanUsername),
+        password: tempPassword,
+        role: 'WORKER',
+        permissions: [],
+        status: workerStatus,
+        workerId,
+        mustChangePassword: true,
+      });
+    }
+
     dbManager.persist();
-    return newWorker;
+    return {
+      ...newWorker,
+      loginAccount: toSafeLoginAccount(createdUser),
+    };
+  }
+
+  async createLoginAccount(
+    workerId: string,
+    data: { username: string; temporaryPassword: string }
+  ) {
+    const cleanUsername = data.username.trim().toLowerCase();
+    const tempPassword = data.temporaryPassword.trim();
+    if (!cleanUsername || cleanUsername.length < 3 || /\s/.test(cleanUsername)) {
+      throw new Error('Username must be at least 3 characters with no spaces.');
+    }
+    if (!tempPassword || tempPassword.length < 6) {
+      throw new Error('Temporary password must be at least 6 characters.');
+    }
+
+    const worker = await this.getById(workerId);
+    if (!worker) throw new Error('Worker not found');
+    if (worker.loginAccount) {
+      throw new Error(`Worker "${worker.name}" already has a login account (@${worker.loginAccount.username}).`);
+    }
+
+    const existing = await userService.findByEmailOrUsername(cleanUsername);
+    if (existing) {
+      throw new Error(`Username "${cleanUsername}" is already taken. Please choose another.`);
+    }
+
+    const created = await userService.create({
+      name: worker.name,
+      username: cleanUsername,
+      email: makeWorkerInternalEmail(cleanUsername),
+      password: tempPassword,
+      role: 'WORKER',
+      permissions: [],
+      status: worker.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+      workerId: worker.id,
+      mustChangePassword: true,
+    });
+
+    return toSafeLoginAccount(created);
+  }
+
+  async resetWorkerPassword(workerId: string, temporaryPassword: string) {
+    const tempPass = temporaryPassword.trim();
+    if (!tempPass || tempPass.length < 6) {
+      throw new Error('Temporary password must be at least 6 characters.');
+    }
+
+    const worker = await this.getById(workerId);
+    if (!worker) throw new Error('Worker not found');
+    if (!worker.loginAccount) {
+      throw new Error(`Worker "${worker.name}" does not have a login account yet.`);
+    }
+
+    const updated = await userService.update(worker.loginAccount.id, {
+      password: tempPass,
+      mustChangePassword: true,
+    });
+    return toSafeLoginAccount(updated);
+  }
+
+  async setLoginAccountStatus(workerId: string, status: 'ACTIVE' | 'INACTIVE') {
+    const worker = await this.getById(workerId);
+    if (!worker) throw new Error('Worker not found');
+
+    if (dbManager.isUsingPrisma()) {
+      await prisma.worker.update({
+        where: { id: workerId },
+        data: { status },
+      });
+      if (worker.loginAccount) {
+        const updatedUser = await userService.update(worker.loginAccount.id, { status });
+        return toSafeLoginAccount(updatedUser);
+      }
+      return null;
+    }
+
+    const store = dbManager.getRawStore();
+    const wIdx = store.workers.findIndex((w) => w.id === workerId);
+    if (wIdx !== -1) {
+      store.workers[wIdx].status = status;
+      store.workers[wIdx].updatedAt = new Date().toISOString();
+    }
+    if (worker.loginAccount) {
+      const updatedUser = await userService.update(worker.loginAccount.id, { status });
+      dbManager.persist();
+      return toSafeLoginAccount(updatedUser);
+    }
+    dbManager.persist();
+    return null;
   }
 
   async update(
@@ -410,7 +620,7 @@ export class WorkerService {
     }
   ) {
     if (dbManager.isUsingPrisma()) {
-      return prisma.worker.update({
+      const updated = await prisma.worker.update({
         where: { id },
         data: {
           ...(data.name ? { name: data.name.trim() } : {}),
@@ -423,6 +633,17 @@ export class WorkerService {
           ...(data.notes !== undefined ? { notes: data.notes.trim() } : {}),
         },
       });
+
+      if (data.name || data.status) {
+        await prisma.user.updateMany({
+          where: { workerId: id, role: 'WORKER' },
+          data: {
+            ...(data.name ? { name: data.name.trim() } : {}),
+            ...(data.status ? { status: data.status } : {}),
+          },
+        });
+      }
+      return updated;
     }
 
     const store = dbManager.getRawStore();
@@ -441,6 +662,20 @@ export class WorkerService {
       ...(data.notes !== undefined ? { notes: data.notes.trim() } : {}),
       updatedAt: new Date().toISOString(),
     };
+
+    if (data.name || data.status) {
+      store.users = store.users.map((u) =>
+        u.workerId === id && u.role === 'WORKER'
+          ? {
+              ...u,
+              ...(data.name ? { name: data.name.trim() } : {}),
+              ...(data.status ? { status: data.status } : {}),
+              updatedAt: new Date().toISOString(),
+            }
+          : u
+      );
+    }
+
     dbManager.persist();
     return store.workers[idx];
   }
@@ -452,6 +687,7 @@ export class WorkerService {
     workType: string;
     unitsCount: number;
     rateApplied?: number;
+    totalEarnings?: number;
     notes?: string;
   }) {
     const unitsCount = Number(data.unitsCount);
@@ -472,7 +708,10 @@ export class WorkerService {
 
     const rateApplied =
       data.rateApplied !== undefined ? Number(data.rateApplied) : Number(worker.defaultRate);
-    const totalEarnings = unitsCount * rateApplied;
+    const totalEarnings =
+      data.totalEarnings !== undefined && !isNaN(Number(data.totalEarnings))
+        ? Number(data.totalEarnings)
+        : unitsCount * rateApplied;
 
     if (dbManager.isUsingPrisma()) {
       return prisma.workerWorkLog.create({
@@ -518,12 +757,14 @@ export class WorkerService {
 
   async delete(id: string) {
     if (dbManager.isUsingPrisma()) {
+      await prisma.user.deleteMany({ where: { workerId: id, role: 'WORKER' } });
       return prisma.worker.delete({ where: { id } });
     }
     const store = dbManager.getRawStore();
     const idx = store.workers.findIndex((w) => w.id === id);
     if (idx !== -1) {
       const deleted = store.workers.splice(idx, 1)[0];
+      store.users = store.users.filter((u) => !(u.workerId === id && u.role === 'WORKER'));
       store.workerWorkLogs = store.workerWorkLogs.filter((l) => l.workerId !== id);
       store.workerAdvances = store.workerAdvances.filter((a) => a.workerId !== id);
       store.weeklySalaries = store.weeklySalaries.filter((s) => s.workerId !== id);

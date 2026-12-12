@@ -12,6 +12,8 @@ import { reportService } from '../services/report.service.js';
 import { workTypeService } from '../services/workType.service.js';
 import { processingService } from '../services/processing.service.js';
 import { settingService } from '../services/setting.service.js';
+import { workerPortalService } from '../services/workerPortal.service.js';
+import { userService } from '../services/user.service.js';
 import {
   getPayrollWeekForDate,
   addDaysYmd,
@@ -1177,7 +1179,292 @@ async function runTests() {
   }
   console.log('✅ Test 13 Passed: Expense_expenseNumber_key collision protection on Confirm & Pay Salary verified.');
 
-  console.log('\n🎉 ALL 13 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
+  // =========================================================================
+  // TEST 14: Stage-wise Worker Salary Processing (Batch-Free 1..6 Stages)
+  // =========================================================================
+  const w14 = await workerService.create({
+    name: 'Test Processing Stage Worker',
+    phone: '9888877714',
+    workerType: 'MALE',
+    wageCalculationType: 'PUDI_COUNT',
+    defaultRate: 5,
+  });
+
+  // Log directly from Processing stage endpoint without any batch
+  const stLog1 = await processingService.createStageWorkerLog({
+    processingStage: 'Pudi Katra',
+    processingDate: '2026-12-07',
+    workerId: w14.id,
+    unitsCount: 100,
+    rateApplied: 5,
+    notes: 'Stage 3 batch-free entry',
+  });
+  const stLog2 = await processingService.createStageWorkerLog({
+    processingStage: 'Karupatti',
+    processingDate: '2026-12-08',
+    workerId: w14.id,
+    unitsCount: 50,
+    rateApplied: 6,
+    totalSalary: 320, // manual salary override
+  });
+
+  const ov1 = await processingService.getStageWorkersOverview({ workerId: w14.id });
+  assert.strictEqual(ov1.stageCards.length, 6, 'Processing overview must return all 6 numbered stages');
+  const stage3Card = ov1.stageCards.find((c) => c.stage === 'Pudi Katra');
+  const stage4Card = ov1.stageCards.find((c) => c.stage === 'Karupatti');
+  assert.strictEqual(stage3Card?.order, 3);
+  assert.strictEqual(stage3Card?.totalSalary, 500);
+  assert.strictEqual(stage4Card?.order, 4);
+  assert.strictEqual(stage4Card?.totalSalary, 320);
+
+  // Edit unsettled entry
+  await processingService.updateStageWorkerLog(stLog1.id, {
+    processingStage: 'Ambram',
+    unitsCount: 110,
+    rateApplied: 5,
+  });
+  const ov2 = await processingService.getStageWorkersOverview({ workerId: w14.id, stage: 'Ambram' });
+  assert.strictEqual(ov2.totals.totalWorkerSalary, 550);
+
+  // Delete second unsettled entry
+  await processingService.deleteStageWorkerLog(stLog2.id);
+  const ovAfterDel = await processingService.getStageWorkersOverview({ workerId: w14.id });
+  assert.strictEqual(ovAfterDel.totals.totalEntries, 1);
+
+  // Settle remaining entry via Weekly Salary -> blocks edit/delete afterward
+  const sal14 = await salaryService.generateWeeklySalary({
+    workerId: w14.id,
+    weekStartDate: '2026-12-07',
+    weekEndDate: '2026-12-13',
+    grossSalary: 550,
+    advanceRecovery: 0,
+    amountPaid: 550,
+    paymentMethod: 'CASH',
+  });
+
+  let blockedEdit = false;
+  try {
+    await processingService.updateStageWorkerLog(stLog1.id, { unitsCount: 999 });
+  } catch {
+    blockedEdit = true;
+  }
+  assert.strictEqual(blockedEdit, true, 'Settled processing worker log must not be editable');
+
+  // Cleanup Test 14
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.expense.deleteMany({ where: { sourceReferenceId: sal14!.id } });
+    await prismaClient.workerWorkLog.deleteMany({ where: { workerId: w14.id } });
+    await prismaClient.weeklySalary.deleteMany({ where: { id: sal14!.id } });
+    await prismaClient.worker.delete({ where: { id: w14.id } });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.expenses = rawS.expenses.filter((e) => e.sourceReferenceId !== sal14!.id);
+    rawS.workerWorkLogs = rawS.workerWorkLogs.filter((l) => l.workerId !== w14.id);
+    rawS.weeklySalaries = rawS.weeklySalaries.filter((s) => s.id !== sal14!.id);
+    rawS.workers = rawS.workers.filter((w) => w.id !== w14.id);
+    dbMgr.persist();
+  }
+  console.log('✅ Test 14 Passed: Batch-free 6-stage worker salary calculation, sync, and lock protection verified.');
+
+  // =========================================================================
+  // TEST 15: Muttai-wise Tobacco Sales, Partial Payment & Atomic Stock Deduction
+  // =========================================================================
+  const f15 = await farmerService.create({
+    name: 'Test Muttai Sale Farmer',
+    phone: '9888877715',
+    village: 'MuttaiVillage',
+  });
+  const p15 = await purchaseService.create({
+    farmerId: f15.id,
+    purchaseDate: '2026-12-11',
+    tobaccoQuantity: 500,
+    ratePerUnit: 100,
+  });
+  const inv15All = await inventoryService.getAll();
+  const batch15 = inv15All.find((b) => b.purchaseId === p15.id)!;
+  assert(batch15, 'Batch must exist for muttai sale test');
+
+  // Record Muttai sale: 4 muttai (75 + 80 + 72.5 + 77.5 = 305 Kg @ ₹120 = ₹36,600), partial ₹20,000 paid
+  const muttaiSale = await saleService.create({
+    batchId: batch15.id,
+    saleDate: '2026-12-11',
+    customerName: 'Ravi Traders',
+    customerPhone: '9876543210',
+    muttaiWeights: [75, 80, 72.5, 77.5],
+    ratePerUnit: 120,
+    amountReceived: 20000,
+    paymentMethod: 'UPI',
+  });
+  assert.strictEqual(muttaiSale.muttaiCount, 4, 'Muttai count must be 4');
+  assert.strictEqual(muttaiSale.quantitySold, 305, 'Total weight must equal 305 Kg');
+  assert.strictEqual(muttaiSale.totalSaleAmount, 36600, 'Total sale amount must equal 36,600');
+  assert.strictEqual(muttaiSale.amountPaid, 20000);
+  assert.strictEqual(muttaiSale.balanceDue, 16600, 'Balance receivable must equal 16,600');
+  assert.strictEqual(muttaiSale.paymentStatus, 'PARTIAL');
+  assert.strictEqual(muttaiSale.muttaiItems?.length, 4, 'All 4 muttai items must be persisted');
+  assert.strictEqual(muttaiSale.muttaiItems?.[2].weightKg, 72.5);
+  assert.strictEqual(muttaiSale.muttaiItems?.[2].amount, 8700);
+
+  // Stock must be reduced atomically: 500 - 305 = 195 Kg
+  const batch15After = await inventoryService.getById(batch15.id);
+  assert.strictEqual(batch15After?.currentQuantity, 195);
+
+  // Attempting to sell muttais totaling > 195 Kg must fail
+  let muttaiOversellBlocked = false;
+  try {
+    await saleService.create({
+      batchId: batch15.id,
+      saleDate: '2026-12-11',
+      customerName: 'Ravi Traders',
+      muttaiWeights: [100, 100],
+      ratePerUnit: 120,
+    });
+  } catch {
+    muttaiOversellBlocked = true;
+  }
+  assert.strictEqual(muttaiOversellBlocked, true, 'Muttai oversell exceeding remaining stock must be blocked');
+
+  // Collect remaining balance ₹16,600 -> PAID
+  const settledSale = await saleService.recordPayment(muttaiSale.id, {
+    amount: 16600,
+    paymentMethod: 'CASH',
+    notes: 'Final settlement',
+  });
+  assert.strictEqual(settledSale?.paymentStatus, 'PAID');
+  assert.strictEqual(settledSale?.balanceDue, 0);
+  assert.strictEqual(settledSale?.amountPaid, 36600);
+
+  // Cancel sale -> restores full 305 Kg back to 500 Kg
+  await saleService.delete(muttaiSale.id);
+  const batch15Restored = await inventoryService.getById(batch15.id);
+  assert.strictEqual(batch15Restored?.currentQuantity, 500);
+
+  // Batch-free Muttai Sale (no batchId selected, matching UI workflow)
+  const directMuttaiSale = await saleService.create({
+    saleDate: '2026-12-12',
+    customerName: 'Deva',
+    muttaiWeights: [75, 80],
+    ratePerUnit: 120,
+    amountReceived: 18600,
+    paymentMethod: 'CASH',
+  });
+  assert.strictEqual(directMuttaiSale.batchId, null, 'Batch-free sale must have null batchId');
+  assert.strictEqual(directMuttaiSale.muttaiCount, 2);
+  assert.strictEqual(directMuttaiSale.quantitySold, 155);
+  assert.strictEqual(directMuttaiSale.totalSaleAmount, 18600);
+  await saleService.delete(directMuttaiSale.id);
+
+  // Cleanup Test 15
+  await purchaseService.delete(p15.id);
+  await farmerService.delete(f15.id);
+  console.log('✅ Test 15 Passed: Muttai-wise tobacco sales, partial payment, oversell block & stock deduction verified.');
+
+  // =========================================================================
+  // TEST 16: Worker Authentication, Login Credentials & Ownership Isolation
+  // =========================================================================
+  const tsSuffix = Date.now().toString().slice(-5);
+  const unameA = `qa_wrk_a_${tsSuffix}`;
+  const unameB = `qa_wrk_b_${tsSuffix}`;
+
+  const w16A = await workerService.create({
+    name: 'QA Portal Worker A',
+    phone: '9777766611',
+    workerType: 'MALE',
+    wageCalculationType: 'PUDI_COUNT',
+    defaultRate: 5,
+    enableLogin: true,
+    username: unameA,
+    temporaryPassword: 'tempPass123',
+  });
+  assert(w16A.loginAccount, 'Worker A must have linked login account');
+  assert.strictEqual(w16A.loginAccount.username, unameA);
+  assert.strictEqual(w16A.loginAccount.mustChangePassword, true);
+  assert(!('passwordHash' in w16A.loginAccount), 'passwordHash must never be exposed');
+
+  // Duplicate username must be blocked
+  let dupUsernameBlocked = false;
+  try {
+    await workerService.create({
+      name: 'Duplicate Worker',
+      phone: '9777766699',
+      workerType: 'FEMALE',
+      enableLogin: true,
+      username: unameA,
+      temporaryPassword: 'tempPass123',
+    });
+  } catch {
+    dupUsernameBlocked = true;
+  }
+  assert.strictEqual(dupUsernameBlocked, true, 'Duplicate worker username must be rejected');
+
+  const w16B = await workerService.create({
+    name: 'QA Portal Worker B',
+    phone: '9777766622',
+    workerType: 'FEMALE',
+    wageCalculationType: 'DAILY_WAGE',
+    defaultRate: 400,
+    enableLogin: true,
+    username: unameB,
+    temporaryPassword: 'tempPass456',
+  });
+
+  await workerService.logWork({
+    workerId: w16A.id,
+    date: '2026-12-07',
+    workType: 'Urikkaradhu',
+    unitsCount: 100,
+    rateApplied: 5,
+  });
+  await workerService.logWork({
+    workerId: w16B.id,
+    date: '2026-12-07',
+    workType: 'Perikkaradhu',
+    unitsCount: 1,
+    rateApplied: 400,
+  });
+
+  const sal16B = await salaryService.generateWeeklySalary({
+    workerId: w16B.id,
+    weekStartDate: '2026-12-07',
+    weekEndDate: '2026-12-13',
+    grossSalary: 400,
+    advanceRecovery: 0,
+    amountPaid: 400,
+    paymentMethod: 'CASH',
+  });
+
+  // Ownership isolation: Worker A cannot view Worker B's salary slip
+  let crossWorkerBlocked = false;
+  try {
+    await workerPortalService.getMySalaryReceipt(w16A.id, sal16B!.id);
+  } catch {
+    crossWorkerBlocked = true;
+  }
+  assert.strictEqual(crossWorkerBlocked, true, 'Worker A must be blocked from reading Worker B receipt');
+
+  // Admin password reset sets mustChangePassword back to true & hashes password
+  const resetInfo = await workerService.resetWorkerPassword(w16A.id, 'newTemp789');
+  assert.strictEqual(resetInfo?.mustChangePassword, true);
+
+  // Deactivating Worker A syncs linked User account status to INACTIVE
+  const deact = await workerService.setLoginAccountStatus(w16A.id, 'INACTIVE');
+  assert.strictEqual(deact?.status, 'INACTIVE');
+  const reloadedUserA = await userService.findByEmailOrUsername(unameA);
+  assert.strictEqual(reloadedUserA?.status, 'INACTIVE');
+
+  // Cleanup Test 16
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.expense.deleteMany({ where: { sourceReferenceId: sal16B!.id } });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.expenses = rawS.expenses.filter((e) => e.sourceReferenceId !== sal16B!.id);
+    dbMgr.persist();
+  }
+  await workerService.delete(w16A.id);
+  await workerService.delete(w16B.id);
+  console.log('✅ Test 16 Passed: Worker login credentials, password reset, deactivation & ownership isolation verified.');
+
+  console.log('\n🎉 ALL 16 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
 }
 
 runTests()

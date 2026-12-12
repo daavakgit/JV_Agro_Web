@@ -1,8 +1,10 @@
 import { Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
-import { AuthenticatedRequest, AuthUser } from '../types/index.js';
+import { AuthenticatedRequest } from '../types/index.js';
 import { userService } from '../services/user.service.js';
+import dbManager from '../lib/db.js';
+import prisma from '../lib/prisma.js';
 
 export const authenticateJwt = async (
   req: AuthenticatedRequest,
@@ -19,10 +21,33 @@ export const authenticateJwt = async (
     const token = authHeader.substring(7);
     const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string; username: string };
 
-    const user = await userService.findById(decoded.id);
+    const user: any = await userService.findById(decoded.id);
     if (!user || user.status !== 'ACTIVE') {
       res.status(401).json({ success: false, message: 'Invalid token or inactive account.' });
       return;
+    }
+
+    // If Worker account, ensure linked Worker record exists and is ACTIVE
+    if (user.role === 'WORKER') {
+      if (!user.workerId) {
+        res.status(403).json({ success: false, message: 'Worker account is not linked to a worker profile.' });
+        return;
+      }
+      let workerStatus: string | null = null;
+      if (dbManager.isUsingPrisma()) {
+        const w = await prisma.worker.findUnique({
+          where: { id: user.workerId },
+          select: { status: true },
+        });
+        workerStatus = w?.status || null;
+      } else {
+        const w = dbManager.getRawStore().workers.find((x) => x.id === user.workerId);
+        workerStatus = w?.status || null;
+      }
+      if (workerStatus !== 'ACTIVE') {
+        res.status(403).json({ success: false, message: 'Worker account is deactivated. Please contact the administrator.' });
+        return;
+      }
     }
 
     req.user = {
@@ -32,6 +57,8 @@ export const authenticateJwt = async (
       email: user.email,
       role: user.role as any,
       permissions: user.permissions || [],
+      workerId: user.workerId || null,
+      mustChangePassword: Boolean(user.mustChangePassword),
     };
 
     next();
@@ -48,10 +75,40 @@ export const requireAdmin = (req: AuthenticatedRequest, res: Response, next: Nex
   next();
 };
 
+export const requireStaffOrAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+  if (!req.user || (req.user.role !== 'ADMIN' && req.user.role !== 'STAFF')) {
+    res.status(403).json({
+      success: false,
+      message: 'Access denied. Management dashboard is restricted to Admin and Staff accounts.',
+    });
+    return;
+  }
+  next();
+};
+
+export const requireWorkerRole = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+  if (!req.user || req.user.role !== 'WORKER' || !req.user.workerId) {
+    res.status(403).json({
+      success: false,
+      message: 'Access denied. This portal is restricted to authenticated worker accounts.',
+    });
+    return;
+  }
+  next();
+};
+
 export const requirePermission = (permission: string) => {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    // Workers cannot access any Admin/Staff ERP module routes
+    if (req.user.role === 'WORKER') {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied. Workers can only access the Worker Self-Service Portal.',
+      });
       return;
     }
     // Admin has full access to every module

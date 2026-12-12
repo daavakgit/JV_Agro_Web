@@ -87,7 +87,7 @@ export default function LoginPage() {
         <div className="relative z-10 mt-12 pt-8 border-t border-white/10 space-y-3">
           <div className="flex items-center gap-2.5 text-xs text-white/75">
             <ShieldCheck className="w-4 h-4 text-[#D4A84B]" />
-            <span>Role-Based Access Control (Admin & Configurable Staff Permissions)</span>
+            <span>Role-Based Access Control (Admin, Staff &amp; Individual Worker Portal)</span>
           </div>
           <p className="text-xs text-white/50">
             © {new Date().getFullYear()} J&V AGRO INDUSTRIES. All rights reserved.

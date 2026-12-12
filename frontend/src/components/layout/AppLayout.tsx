@@ -62,7 +62,7 @@ export function AppLayout({
   children: React.ReactNode;
   pageTitle?: string;
 }) {
-  const { user, loading, logout, hasPermission, isAdmin } = useAuth();
+  const { user, loading, logout, hasPermission, isAdmin, isWorker } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -72,10 +72,12 @@ export function AppLayout({
   useEffect(() => {
     if (!loading && !user) {
       router.replace('/login');
+    } else if (!loading && user && isWorker) {
+      router.replace(user.mustChangePassword ? '/worker/change-password' : '/worker');
     }
-  }, [loading, user, router]);
+  }, [loading, user, isWorker, router]);
 
-  if (loading || !user) {
+  if (loading || !user || isWorker) {
     return (
       <div className="min-h-screen bg-[#F8F7F0] flex items-center justify-center">
         <LoadingState message="Authenticating J&V Agro ERP..." />

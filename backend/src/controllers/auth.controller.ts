@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { userService } from '../services/user.service.js';
 import { config } from '../config/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
+import dbManager from '../lib/db.js';
+import prisma from '../lib/prisma.js';
 
 export const loginSchema = z.object({
   identifier: z.string().min(1, 'Email or username is required'),
@@ -36,6 +38,31 @@ export class AuthController {
         return;
       }
 
+      if ((user as any).role === 'WORKER') {
+        const wId = (user as any).workerId;
+        if (!wId) {
+          res.status(403).json({
+            success: false,
+            message: 'Worker account is not linked to an active worker profile.',
+          });
+          return;
+        }
+        let workerStatus: string | null = null;
+        if (dbManager.isUsingPrisma()) {
+          const w = await prisma.worker.findUnique({ where: { id: wId }, select: { status: true } });
+          workerStatus = w?.status || null;
+        } else {
+          workerStatus = dbManager.getRawStore().workers.find((x) => x.id === wId)?.status || null;
+        }
+        if (workerStatus !== 'ACTIVE') {
+          res.status(403).json({
+            success: false,
+            message: 'Your worker account is currently inactive. Please contact the Managing Director.',
+          });
+          return;
+        }
+      }
+
       const isMatch = await bcrypt.compare(password, user.passwordHash);
       if (!isMatch) {
         res.status(401).json({ success: false, message: 'Invalid email/username or password' });
@@ -49,6 +76,7 @@ export class AuthController {
           id: user.id,
           role: user.role,
           username: user.username,
+          workerId: (user as any).workerId || null,
         },
         config.jwtSecret,
         { expiresIn } as any
@@ -68,6 +96,8 @@ export class AuthController {
           role: user.role,
           permissions: user.permissions || [],
           status: user.status,
+          workerId: (user as any).workerId || null,
+          mustChangePassword: Boolean((user as any).mustChangePassword),
         },
       });
     } catch (error: any) {
@@ -114,8 +144,12 @@ export class AuthController {
         return;
       }
 
-      await userService.update(req.user.id, { password: newPassword });
-      res.status(200).json({ success: true, message: 'Password updated successfully' });
+      await userService.update(req.user.id, { password: newPassword, mustChangePassword: false });
+      res.status(200).json({
+        success: true,
+        message: 'Password updated successfully',
+        mustChangePassword: false,
+      });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
     }

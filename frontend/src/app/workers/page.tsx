@@ -35,7 +35,24 @@ import {
   Calendar,
   Phone,
   Wallet,
+  KeyRound,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  ShieldCheck,
 } from 'lucide-react';
+
+const generateTemporaryPassword = () => {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  const suffix = Math.random().toString(36).slice(2, 4);
+  return `jv${num}${suffix}`;
+};
+
+const suggestWorkerUsername = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 18);
 
 type RateCalculationType = 'PER_MANI' | 'PER_DAY' | 'PER_COUNT' | 'CUSTOM';
 type DatePreset = 'ALL' | 'TODAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM';
@@ -88,6 +105,8 @@ export default function WorkersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [usernameEdited, setUsernameEdited] = useState(false);
+  const [showTempPassword, setShowTempPassword] = useState(true);
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -95,9 +114,20 @@ export default function WorkersPage() {
     wageCalculationType: 'PUDI_COUNT' as 'PUDI_COUNT' | 'DAILY_WAGE' | 'CUSTOM',
     defaultRate: '5',
     initialAdvance: '0',
+    joiningDate: toInputDate(),
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE',
     notes: '',
+    enableLogin: true,
+    username: '',
+    temporaryPassword: '',
   });
+
+  // Admin credential reset / create modal for existing workers
+  const [credModalWorker, setCredModalWorker] = useState<any>(null);
+  const [credUsername, setCredUsername] = useState('');
+  const [credPassword, setCredPassword] = useState('');
+  const [credSubmitting, setCredSubmitting] = useState(false);
+  const [credError, setCredError] = useState('');
 
   // Work Log Modal
   const [logModal, setLogModal] = useState<any>(null);
@@ -239,6 +269,8 @@ export default function WorkersPage() {
   const openAdd = () => {
     setError('');
     setEditing(null);
+    setUsernameEdited(false);
+    setShowTempPassword(true);
     const defaultMale = settings?.defaultMalePudiRate ?? 5;
     setForm({
       name: '',
@@ -247,8 +279,12 @@ export default function WorkersPage() {
       wageCalculationType: 'PUDI_COUNT',
       defaultRate: String(defaultMale),
       initialAdvance: '0',
+      joiningDate: toInputDate(),
       status: 'ACTIVE',
       notes: '',
+      enableLogin: isAdmin,
+      username: '',
+      temporaryPassword: generateTemporaryPassword(),
     });
     setFormOpen(true);
   };
@@ -256,6 +292,7 @@ export default function WorkersPage() {
   const openEdit = (w: any) => {
     setError('');
     setEditing(w);
+    setUsernameEdited(true);
     setForm({
       name: w.name,
       phone: w.phone,
@@ -263,8 +300,12 @@ export default function WorkersPage() {
       wageCalculationType: w.wageCalculationType,
       defaultRate: String(w.defaultRate),
       initialAdvance: '0',
+      joiningDate: w.joiningDate ? toInputDate(w.joiningDate) : toInputDate(),
       status: w.status || 'ACTIVE',
       notes: w.notes || '',
+      enableLogin: Boolean(w.loginAccount),
+      username: w.loginAccount?.username || suggestWorkerUsername(w.name),
+      temporaryPassword: '',
     });
     setFormOpen(true);
   };
@@ -311,16 +352,29 @@ export default function WorkersPage() {
           await fetchWorkerDetail(editing.id);
         }
       } else {
-        await api.post('/workers', {
+        const res = await api.post('/workers', {
           name: form.name,
           phone: form.phone,
           workerType: form.workerType,
           wageCalculationType: form.wageCalculationType,
           defaultRate: Number(form.defaultRate),
           initialAdvance: Number(form.initialAdvance || 0),
+          joiningDate: form.joiningDate || undefined,
+          status: form.status,
           notes: form.notes,
+          enableLogin: isAdmin ? form.enableLogin : false,
+          username: isAdmin && form.enableLogin ? form.username.trim() : undefined,
+          temporaryPassword:
+            isAdmin && form.enableLogin ? form.temporaryPassword.trim() : undefined,
         });
-        setSuccess('Worker enrolled successfully.');
+        const created = res.data?.data;
+        if (created?.loginAccount?.username) {
+          setSuccess(
+            `Worker "${created.name}" enrolled with login username "@${created.loginAccount.username}". Temporary password set (must be changed on first login).`
+          );
+        } else {
+          setSuccess('Worker enrolled successfully.');
+        }
       }
       setFormOpen(false);
       fetchData();
@@ -328,6 +382,62 @@ export default function WorkersPage() {
       setError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openCredentialModal = (w: any) => {
+    setCredError('');
+    setCredModalWorker(w);
+    setCredUsername(w.loginAccount?.username || suggestWorkerUsername(w.name));
+    setCredPassword(generateTemporaryPassword());
+  };
+
+  const handleSaveWorkerCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!credModalWorker) return;
+    setCredSubmitting(true);
+    setCredError('');
+    try {
+      if (credModalWorker.loginAccount) {
+        await api.post(`/workers/${credModalWorker.id}/reset-password`, {
+          temporaryPassword: credPassword,
+        });
+        setSuccess(
+          `Temporary password reset for @${credModalWorker.loginAccount.username}. Worker must change it on next login.`
+        );
+      } else {
+        const res = await api.post(`/workers/${credModalWorker.id}/account`, {
+          username: credUsername,
+          temporaryPassword: credPassword,
+        });
+        const acc = res.data?.data;
+        setSuccess(
+          `Login account @${acc?.username || credUsername} created for ${credModalWorker.name}.`
+        );
+      }
+      setCredModalWorker(null);
+      await fetchData();
+      if (viewing && viewing.id === credModalWorker.id) {
+        await fetchWorkerDetail(credModalWorker.id);
+      }
+    } catch (err) {
+      setCredError(getErrorMessage(err));
+    } finally {
+      setCredSubmitting(false);
+    }
+  };
+
+  const handleToggleAccountStatus = async (w: any) => {
+    const nextStatus = (w.loginAccount?.status || w.status) === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    try {
+      await api.patch(`/workers/${w.id}/account-status`, { status: nextStatus });
+      setSuccess(`Worker account "${w.name}" set to ${nextStatus}.`);
+      await fetchData();
+      if (viewing && viewing.id === w.id) {
+        await fetchWorkerDetail(w.id);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err));
     }
   };
 
@@ -1148,6 +1258,75 @@ export default function WorkersPage() {
                   )}
                 </div>
 
+                {/* Worker Self-Service Portal Login Card (Admin controls) */}
+                {isAdmin && (
+                  <div className="p-4 rounded-xl bg-white border border-[#E5E9E2] flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-[#245C3A]/10 text-[#245C3A] flex items-center justify-center">
+                        <ShieldCheck className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-[#202B24]">Worker Portal Login Account</p>
+                        {viewing.loginAccount ? (
+                          <p className="text-[#7A857D] mt-0.5">
+                            Username:{' '}
+                            <strong className="font-mono text-[#245C3A]">
+                              @{viewing.loginAccount.username}
+                            </strong>{' '}
+                            • Status:{' '}
+                            <Badge
+                              variant={
+                                viewing.loginAccount.status === 'ACTIVE' ? 'success' : 'danger'
+                              }
+                            >
+                              {viewing.loginAccount.status}
+                            </Badge>
+                            {viewing.loginAccount.mustChangePassword && (
+                              <span className="ml-1.5 text-amber-700 font-semibold">
+                                (Temp password pending change)
+                              </span>
+                            )}
+                          </p>
+                        ) : (
+                          <p className="text-[#7A857D] mt-0.5">
+                            No self-service login created for this worker yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {viewing.loginAccount ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openCredentialModal(viewing)}
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            Reset Password
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={
+                              viewing.loginAccount.status === 'ACTIVE' ? 'danger' : 'secondary'
+                            }
+                            onClick={() => handleToggleAccountStatus(viewing)}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                            {viewing.loginAccount.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button size="sm" onClick={() => openCredentialModal(viewing)}>
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Create Login Account
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Advance History */}
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -1313,7 +1492,16 @@ export default function WorkersPage() {
               label="Worker Full Name"
               required
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(e) => {
+                const nextName = e.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  name: nextName,
+                  ...(!editing && !usernameEdited
+                    ? { username: suggestWorkerUsername(nextName) }
+                    : {}),
+                }));
+              }}
               placeholder="e.g. Murugan S."
             />
             <Input
@@ -1382,6 +1570,144 @@ export default function WorkersPage() {
               />
             )}
           </div>
+
+          {!editing && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Joining Date"
+                type="date"
+                value={form.joiningDate}
+                onChange={(e) => setForm({ ...form, joiningDate: e.target.value })}
+              />
+              <Select
+                label="Worker Status"
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value as any })}
+                options={[
+                  { value: 'ACTIVE', label: 'Active' },
+                  { value: 'INACTIVE', label: 'Inactive' },
+                ]}
+              />
+            </div>
+          )}
+
+          {!editing && isAdmin && (
+            <div className="p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-bold text-[#173F2A] flex items-center gap-1.5">
+                    <KeyRound className="w-4 h-4 text-[#245C3A]" />
+                    Worker Login Credentials
+                  </p>
+                  <p className="text-xs text-[#7A857D]">
+                    Create a personal self-service login account for this worker.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#202B24] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.enableLogin}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, enableLogin: e.target.checked }))
+                    }
+                    className="w-4 h-4 accent-[#245C3A] rounded"
+                  />
+                  Enable Worker Login
+                </label>
+              </div>
+
+              {form.enableLogin && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <Input
+                    label="Username"
+                    required
+                    value={form.username}
+                    onChange={(e) => {
+                      setUsernameEdited(true);
+                      setForm({ ...form, username: e.target.value.toLowerCase().replace(/\s+/g, '') });
+                    }}
+                    placeholder="e.g. murugan"
+                    helperText="Must be unique (used to sign in)"
+                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
+                      Temporary Password <span className="text-red-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <input
+                          type={showTempPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={form.temporaryPassword}
+                          onChange={(e) =>
+                            setForm({ ...form, temporaryPassword: e.target.value })
+                          }
+                          placeholder="Min 6 chars"
+                          className="w-full pr-8 pl-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24] focus:outline-none focus:border-[#245C3A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowTempPassword((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7A857D] hover:text-[#202B24]"
+                        >
+                          {showTempPassword ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setForm({ ...form, temporaryPassword: generateTemporaryPassword() })
+                        }
+                        title="Generate Temporary Password"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Generate
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-[#7A857D] mt-1">
+                      Worker must change this password on first login.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {editing && isAdmin && (
+            <div className="p-3.5 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <p className="font-bold text-[#173F2A]">
+                  Login Account:{' '}
+                  {editing.loginAccount ? `@${editing.loginAccount.username}` : 'Not Enabled'}
+                </p>
+                <p className="text-[#7A857D]">
+                  {editing.loginAccount
+                    ? `Status: ${editing.loginAccount.status}${
+                        editing.loginAccount.mustChangePassword
+                          ? ' • Temp password change pending'
+                          : ''
+                      }`
+                    : 'Create login credentials so this worker can view their own dashboard.'}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => openCredentialModal(editing)}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                {editing.loginAccount ? 'Reset Password' : 'Create Login Account'}
+              </Button>
+            </div>
+          )}
 
           <Textarea
             label="Notes"
@@ -1743,6 +2069,77 @@ export default function WorkersPage() {
             </table>
           </div>
         </div>
+      </Modal>
+      {/* Worker Login Credentials / Password Reset Modal (Admin Only) */}
+      <Modal
+        isOpen={!!credModalWorker}
+        onClose={() => setCredModalWorker(null)}
+        title={
+          credModalWorker?.loginAccount
+            ? `Reset Worker Password — ${credModalWorker?.name}`
+            : `Create Worker Login — ${credModalWorker?.name}`
+        }
+        subtitle={
+          credModalWorker?.loginAccount
+            ? `Username: @${credModalWorker.loginAccount.username}`
+            : 'Enable personal self-service dashboard access'
+        }
+        size="sm"
+      >
+        {credModalWorker && (
+          <form onSubmit={handleSaveWorkerCredentials} className="space-y-4">
+            {credError && (
+              <AlertBanner type="error" message={credError} onDismiss={() => setCredError('')} />
+            )}
+
+            {!credModalWorker.loginAccount && (
+              <Input
+                label="Username"
+                required
+                value={credUsername}
+                onChange={(e) => setCredUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                placeholder="e.g. murugan"
+              />
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
+                Temporary Password <span className="text-red-500">*</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={credPassword}
+                  onChange={(e) => setCredPassword(e.target.value)}
+                  className="flex-1 px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white font-mono"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setCredPassword(generateTemporaryPassword())}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Generate
+                </Button>
+              </div>
+              <p className="text-[11px] text-[#7A857D] mt-1">
+                Worker will be prompted to set a new personal password immediately upon login.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E9E2]">
+              <Button type="button" variant="secondary" onClick={() => setCredModalWorker(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={credSubmitting}>
+                {credModalWorker.loginAccount ? 'Reset Password' : 'Create Login'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
     </AppLayout>
   );

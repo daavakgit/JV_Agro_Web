@@ -5,6 +5,8 @@ import {
   createProcessingBatchSchema,
   recordBatchStageSchema,
   completeProcessingBatchSchema,
+  createStageWorkerSchema,
+  updateStageWorkerSchema,
 } from '../controllers/processing.controller.js';
 import { validateBody } from '../middleware/validate.js';
 import { authenticateJwt, requirePermission } from '../middleware/auth.js';
@@ -13,7 +15,13 @@ const router = Router();
 
 router.use(authenticateJwt);
 
-// Processing Batches (Multi-farmer combined batch workflow)
+// Stage-wise Worker Salary Processing (Primary workflow - no batch calculations)
+router.get('/stage-workers', requirePermission('processing'), processingController.getStageWorkers);
+router.post('/stage-workers', requirePermission('processing'), validateBody(createStageWorkerSchema), processingController.createStageWorker);
+router.put('/stage-workers/:id', requirePermission('processing'), validateBody(updateStageWorkerSchema), processingController.updateStageWorker);
+router.delete('/stage-workers/:id', requirePermission('processing'), processingController.deleteStageWorker);
+
+// Processing Batches (Preserved for historical/API compatibility)
 router.get('/batches', requirePermission('processing'), processingController.getAllBatches);
 router.get('/batches/available-sources', requirePermission('processing'), processingController.getAvailableSourceBatches);
 router.get('/batches/:id', requirePermission('processing'), processingController.getBatchById);

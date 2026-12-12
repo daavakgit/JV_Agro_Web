@@ -38,6 +38,25 @@ export const completeProcessingBatchSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const createStageWorkerSchema = z.object({
+  processingStage: z.string().min(1, 'Processing stage is required'),
+  processingDate: z.string().min(1, 'Processing date is required'),
+  workerId: z.string().min(1, 'Worker is required'),
+  unitsCount: z.number().positive('Quantity / Units must be greater than zero'),
+  rateApplied: z.number().nonnegative().optional(),
+  totalSalary: z.number().nonnegative().optional(),
+  notes: z.string().optional(),
+});
+
+export const updateStageWorkerSchema = z.object({
+  processingStage: z.string().min(1).optional(),
+  processingDate: z.string().min(1).optional(),
+  unitsCount: z.number().positive().optional(),
+  rateApplied: z.number().nonnegative().optional(),
+  totalSalary: z.number().nonnegative().optional(),
+  notes: z.string().optional(),
+});
+
 export const createProcessingSchema = z.object({
   batchId: z.string().min(1, 'Batch is required'),
   processingStage: z.string().min(1, 'Processing stage is required'),
@@ -174,6 +193,54 @@ export class ProcessingController {
         success: true,
         message: `Processing stage ${req.body.processingStage} logged successfully`,
         data: record,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  // Stage-Wise Worker Salary Endpoints (Batch-free)
+  async getStageWorkers(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await processingService.getStageWorkersOverview(req.query as any);
+      res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async createStageWorker(req: Request, res: Response): Promise<void> {
+    try {
+      const created = await processingService.createStageWorkerLog(req.body);
+      res.status(201).json({
+        success: true,
+        message: `Worker salary recorded under stage "${req.body.processingStage}" and synced to Workforce & Salaries`,
+        data: created,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async updateStageWorker(req: Request, res: Response): Promise<void> {
+    try {
+      const updated = await processingService.updateStageWorkerLog(String(req.params.id), req.body);
+      res.status(200).json({
+        success: true,
+        message: 'Stage worker salary record updated successfully',
+        data: updated,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async deleteStageWorker(req: Request, res: Response): Promise<void> {
+    try {
+      await processingService.deleteStageWorkerLog(String(req.params.id));
+      res.status(200).json({
+        success: true,
+        message: 'Stage worker salary record deleted successfully',
       });
     } catch (error: any) {
       res.status(400).json({ success: false, message: error.message });

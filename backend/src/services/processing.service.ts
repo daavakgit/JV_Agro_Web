@@ -1,6 +1,56 @@
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 import { settingService } from './setting.service.js';
+import { workerService } from './worker.service.js';
+
+export const PROCESSING_SALARY_STAGES = [
+  'Urikkaradhu',
+  'Perikkaradhu',
+  'Pudi Katra',
+  'Karupatti',
+  'Ambram',
+  'Muttai Kattudhal',
+] as const;
+
+const STAGE_ALIAS_MAP: Record<string, string> = {
+  urikkaradhu: 'Urikkaradhu',
+  perikkaradhu: 'Perikkaradhu',
+  'pudi katra': 'Pudi Katra',
+  'pudi kattudhal': 'Pudi Katra',
+  'pudi katturadhu': 'Pudi Katra',
+  karupatti: 'Karupatti',
+  karuppatti: 'Karupatti',
+  ambram: 'Ambram',
+  'ambram pottu maathudhal': 'Ambram',
+  'ambram processing': 'Ambram',
+  'muttai kattudhal': 'Muttai Kattudhal',
+  'muttai maathudhal': 'Muttai Kattudhal',
+};
+
+export function resolveCanonicalProcessingStage(rawWorkType?: string | null): string | null {
+  if (!rawWorkType) return null;
+  const key = rawWorkType.trim().toLowerCase();
+  return STAGE_ALIAS_MAP[key] || null;
+}
+
+export interface StageWorkerLogInput {
+  processingStage: string;
+  processingDate: string;
+  workerId: string;
+  unitsCount: number;
+  rateApplied?: number;
+  totalSalary?: number;
+  notes?: string;
+}
+
+export interface UpdateStageWorkerLogInput {
+  processingStage?: string;
+  processingDate?: string;
+  unitsCount?: number;
+  rateApplied?: number;
+  totalSalary?: number;
+  notes?: string;
+}
 
 export interface CreateProcessingBatchInput {
   items: Array<{
@@ -971,6 +1021,285 @@ export class ProcessingService {
     }
 
     return stageSummary;
+  }
+
+  // =========================================================================
+  // STAGE-WISE WORKER SALARY PROCESSING (Batch-free, synced with WorkerWorkLog)
+  // =========================================================================
+  async getStageWorkersOverview(query?: {
+    stage?: string;
+    workerId?: string;
+    workerType?: string;
+    status?: string;
+    search?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    let rawLogs: any[] = [];
+    if (dbManager.isUsingPrisma()) {
+      rawLogs = await prisma.workerWorkLog.findMany({
+        include: {
+          worker: true,
+          weeklySalary: true,
+        },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      });
+    } else {
+      const store = dbManager.getRawStore();
+      rawLogs = [...(store.workerWorkLogs || [])]
+        .map((l) => ({
+          ...l,
+          worker: store.workers.find((w) => w.id === l.workerId) || null,
+          weeklySalary: l.salaryId
+            ? store.weeklySalaries.find((s) => s.id === l.salaryId) || null
+            : null,
+        }))
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }
+
+    // Map every WorkerWorkLog matching one of the 6 Processing Stages
+    const mapped = rawLogs
+      .map((l) => {
+        const canonicalStage = resolveCanonicalProcessingStage(l.workType);
+        if (!canonicalStage) return null;
+        const isSettled = Boolean(l.isLocked || l.salaryId);
+        const dateYmd = new Date(l.date).toISOString().split('T')[0];
+        return {
+          id: l.id,
+          date: l.date,
+          dateYmd,
+          stage: canonicalStage,
+          rawWorkType: l.workType,
+          workerId: l.workerId,
+          workerName: l.worker?.name || l.workerName,
+          workerType: l.worker?.workerType || 'OTHER',
+          wageCalculationType: l.worker?.wageCalculationType || 'DAILY_WAGE',
+          unitsCount: Number(l.unitsCount) || 0,
+          rateApplied: Number(l.rateApplied) || 0,
+          totalEarnings: Number(l.totalEarnings) || 0,
+          isSettled,
+          salaryId: l.salaryId || null,
+          salaryNumber: l.salaryNumber || l.weeklySalary?.salaryNumber || null,
+          notes: l.notes || '',
+          createdAt: l.createdAt,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    // Apply shared non-stage filters (date, worker, category, status, search)
+    let scoped = mapped;
+    if (query?.workerId) {
+      scoped = scoped.filter((e) => e.workerId === query.workerId);
+    }
+    if (query?.workerType) {
+      scoped = scoped.filter((e) => e.workerType === query.workerType);
+    }
+    if (query?.status === 'SETTLED') {
+      scoped = scoped.filter((e) => e.isSettled);
+    } else if (query?.status === 'UNSETTLED') {
+      scoped = scoped.filter((e) => !e.isSettled);
+    }
+    if (query?.startDate) {
+      scoped = scoped.filter((e) => e.dateYmd >= query.startDate!);
+    }
+    if (query?.endDate) {
+      scoped = scoped.filter((e) => e.dateYmd <= query.endDate!);
+    }
+    if (query?.search) {
+      const q = query.search.toLowerCase();
+      scoped = scoped.filter(
+        (e) =>
+          e.workerName.toLowerCase().includes(q) ||
+          e.stage.toLowerCase().includes(q) ||
+          e.rawWorkType.toLowerCase().includes(q) ||
+          (e.salaryNumber && e.salaryNumber.toLowerCase().includes(q)) ||
+          (e.notes && e.notes.toLowerCase().includes(q))
+      );
+    }
+
+    // Build 1-6 ordered stage cards from scoped entries (so all 6 cards remain visible when clicking one stage)
+    const stageCards = PROCESSING_SALARY_STAGES.map((stageName, index) => {
+      const items = scoped.filter((e) => e.stage === stageName);
+      const totalSalary = items.reduce((s, e) => s + e.totalEarnings, 0);
+      const settledSalary = items
+        .filter((e) => e.isSettled)
+        .reduce((s, e) => s + e.totalEarnings, 0);
+      const pendingSalary = Math.max(0, totalSalary - settledSalary);
+      const maleSalary = items
+        .filter((e) => e.workerType === 'MALE')
+        .reduce((s, e) => s + e.totalEarnings, 0);
+      const femaleSalary = items
+        .filter((e) => e.workerType === 'FEMALE')
+        .reduce((s, e) => s + e.totalEarnings, 0);
+      const totalUnits = items.reduce((s, e) => s + e.unitsCount, 0);
+      const workerCount = new Set(items.map((e) => e.workerId)).size;
+
+      return {
+        order: index + 1,
+        stage: stageName,
+        totalSalary,
+        settledSalary,
+        pendingSalary,
+        maleSalary,
+        femaleSalary,
+        totalUnits,
+        workerCount,
+        entryCount: items.length,
+      };
+    });
+
+    const filteredEntries = query?.stage
+      ? scoped.filter((e) => e.stage === query.stage)
+      : scoped;
+
+    const totalWorkerSalary = filteredEntries.reduce((s, e) => s + e.totalEarnings, 0);
+    const settledWorkerSalary = filteredEntries
+      .filter((e) => e.isSettled)
+      .reduce((s, e) => s + e.totalEarnings, 0);
+    const pendingWorkerSalary = Math.max(0, totalWorkerSalary - settledWorkerSalary);
+    const totalUnits = filteredEntries.reduce((s, e) => s + e.unitsCount, 0);
+    const uniqueWorkersCount = new Set(filteredEntries.map((e) => e.workerId)).size;
+
+    return {
+      stages: PROCESSING_SALARY_STAGES,
+      stageCards,
+      totals: {
+        totalWorkerSalary,
+        settledWorkerSalary,
+        pendingWorkerSalary,
+        totalUnits,
+        totalEntries: filteredEntries.length,
+        uniqueWorkersCount,
+      },
+      entries: filteredEntries,
+    };
+  }
+
+  async createStageWorkerLog(data: StageWorkerLogInput) {
+    const stageName = resolveCanonicalProcessingStage(data.processingStage) || data.processingStage.trim();
+    const unitsCount = Number(data.unitsCount);
+    if (isNaN(unitsCount) || unitsCount <= 0) {
+      throw new Error('Quantity / Units must be greater than zero.');
+    }
+
+    if (data.rateApplied !== undefined && Number(data.rateApplied) < 0) {
+      throw new Error('Rate cannot be negative.');
+    }
+    if (data.totalSalary !== undefined && Number(data.totalSalary) < 0) {
+      throw new Error('Worker salary amount cannot be negative.');
+    }
+
+    // Store directly as WorkerWorkLog so Workforce & Weekly Salary Management sync automatically
+    return workerService.logWork({
+      workerId: data.workerId,
+      date: data.processingDate,
+      workType: stageName,
+      unitsCount,
+      rateApplied: data.rateApplied,
+      totalEarnings: data.totalSalary,
+      notes: data.notes,
+    });
+  }
+
+  async updateStageWorkerLog(id: string, data: UpdateStageWorkerLogInput) {
+    if (dbManager.isUsingPrisma()) {
+      const existing = await prisma.workerWorkLog.findUnique({ where: { id } });
+      if (!existing) throw new Error('Processing worker salary record not found.');
+      if (existing.isLocked || existing.salaryId) {
+        throw new Error(
+          `This entry is already settled in salary slip ${existing.salaryNumber || ''} and cannot be edited.`
+        );
+      }
+
+      const nextUnits =
+        data.unitsCount !== undefined ? Number(data.unitsCount) : Number(existing.unitsCount);
+      const nextRate =
+        data.rateApplied !== undefined ? Number(data.rateApplied) : Number(existing.rateApplied);
+      const nextEarnings =
+        data.totalSalary !== undefined
+          ? Number(data.totalSalary)
+          : data.unitsCount !== undefined || data.rateApplied !== undefined
+          ? nextUnits * nextRate
+          : Number(existing.totalEarnings);
+      const nextStage = data.processingStage
+        ? resolveCanonicalProcessingStage(data.processingStage) || data.processingStage.trim()
+        : existing.workType;
+
+      return prisma.workerWorkLog.update({
+        where: { id },
+        data: {
+          workType: nextStage,
+          ...(data.processingDate ? { date: new Date(data.processingDate) } : {}),
+          unitsCount: nextUnits,
+          rateApplied: nextRate,
+          totalEarnings: nextEarnings,
+          ...(data.notes !== undefined ? { notes: data.notes.trim() || null } : {}),
+        },
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.workerWorkLogs.findIndex((l) => l.id === id);
+    if (idx === -1) throw new Error('Processing worker salary record not found.');
+    const existing = store.workerWorkLogs[idx];
+    if (existing.isLocked || existing.salaryId) {
+      throw new Error(
+        `This entry is already settled in salary slip ${existing.salaryNumber || ''} and cannot be edited.`
+      );
+    }
+
+    const nextUnits =
+      data.unitsCount !== undefined ? Number(data.unitsCount) : Number(existing.unitsCount);
+    const nextRate =
+      data.rateApplied !== undefined ? Number(data.rateApplied) : Number(existing.rateApplied);
+    const nextEarnings =
+      data.totalSalary !== undefined
+        ? Number(data.totalSalary)
+        : data.unitsCount !== undefined || data.rateApplied !== undefined
+        ? nextUnits * nextRate
+        : Number(existing.totalEarnings);
+    const nextStage = data.processingStage
+      ? resolveCanonicalProcessingStage(data.processingStage) || data.processingStage.trim()
+      : existing.workType;
+
+    store.workerWorkLogs[idx] = {
+      ...existing,
+      workType: nextStage,
+      ...(data.processingDate ? { date: data.processingDate } : {}),
+      unitsCount: nextUnits,
+      rateApplied: nextRate,
+      totalEarnings: nextEarnings,
+      ...(data.notes !== undefined ? { notes: data.notes.trim() } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    dbManager.persist();
+    return store.workerWorkLogs[idx];
+  }
+
+  async deleteStageWorkerLog(id: string) {
+    if (dbManager.isUsingPrisma()) {
+      const existing = await prisma.workerWorkLog.findUnique({ where: { id } });
+      if (!existing) throw new Error('Processing worker salary record not found.');
+      if (existing.isLocked || existing.salaryId) {
+        throw new Error(
+          `This entry is already settled in salary slip ${existing.salaryNumber || ''} and cannot be deleted.`
+        );
+      }
+      return prisma.workerWorkLog.delete({ where: { id } });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.workerWorkLogs.findIndex((l) => l.id === id);
+    if (idx === -1) throw new Error('Processing worker salary record not found.');
+    const existing = store.workerWorkLogs[idx];
+    if (existing.isLocked || existing.salaryId) {
+      throw new Error(
+        `This entry is already settled in salary slip ${existing.salaryNumber || ''} and cannot be deleted.`
+      );
+    }
+    const deleted = store.workerWorkLogs.splice(idx, 1)[0];
+    dbManager.persist();
+    return deleted;
   }
 }
 

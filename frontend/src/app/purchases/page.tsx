@@ -18,6 +18,7 @@ import {
   Badge,
   PaymentStatusBadge,
   StatCard,
+  TablePagination,
 } from '@/components/ui';
 import {
   Plus,
@@ -29,8 +30,10 @@ import {
   ShoppingBag,
   Scale,
   IndianRupee,
-  CheckCircle2,
+  Wallet,
 } from 'lucide-react';
+
+const PURCHASES_PAGE_SIZE = 10;
 
 export default function PurchasesPage() {
   const [purchases, setPurchases] = useState<any[]>([]);
@@ -39,6 +42,8 @@ export default function PurchasesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageDirection, setPageDirection] = useState<'next' | 'prev'>('next');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -190,26 +195,52 @@ export default function PurchasesPage() {
     }
   };
 
+  const openPayBalanceModal = (p: any) => {
+    const farmerCost = Number(p.purchaseAmount) || 0;
+    const paidSoFar = Number(p.amountPaid) || 0;
+    const balance = Math.max(0, Math.round((farmerCost - paidSoFar) * 100) / 100);
+    setError('');
+    setPayModal({ ...p, remainingPayment: balance });
+    setPayAmount(balance > 0 ? String(balance) : '');
+  };
+
   const handleUpdatePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModal) return;
+    const farmerCost = Number(payModal.purchaseAmount) || 0;
+    const currentPaid = Number(payModal.amountPaid) || 0;
+    const currentBalance = Math.max(0, Math.round((farmerCost - currentPaid) * 100) / 100);
+    const payVal = Math.round((Number(payAmount) || 0) * 100) / 100;
+
+    if (payVal <= 0 || payVal > currentBalance) {
+      setError(
+        `Payment amount must be between ₹1 and remaining farmer balance (${formatCurrency(currentBalance)}).`
+      );
+      return;
+    }
+
     setSubmitting(true);
     setError('');
     try {
-      const newTotalPaid = (Number(payModal.amountPaid) || 0) + Number(payAmount);
-      const farmerCost = Number(payModal.purchaseAmount) || 0;
+      const newTotalPaid = Math.round((currentPaid + payVal) * 100) / 100;
       const newStatus =
         newTotalPaid >= farmerCost ? 'PAID' : newTotalPaid > 0 ? 'PARTIAL' : 'PENDING';
-      const newRemaining = Math.max(0, farmerCost - newTotalPaid);
+      const newRemaining = Math.max(0, Math.round((farmerCost - newTotalPaid) * 100) / 100);
 
-      await api.put(`/purchases/${payModal.id}`, {
+      const res = await api.put(`/purchases/${payModal.id}`, {
         amountPaid: newTotalPaid,
         remainingPayment: newRemaining,
         paymentStatus: newStatus,
       });
-      setSuccess('Farmer payment updated successfully.');
+      const updatedPurchase = res.data.data;
+      setSuccess(
+        `Paid ${formatCurrency(payVal)} to ${payModal.farmerName}. Remaining farmer balance: ${formatCurrency(newRemaining)}.`
+      );
       setPayModal(null);
       setPayAmount('');
+      if (viewing && viewing.id === payModal.id && updatedPurchase) {
+        setViewing(updatedPurchase);
+      }
       fetchData();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -297,6 +328,12 @@ export default function PurchasesPage() {
   const totalPending = purchases.reduce(
     (s, p) => s + Math.max(0, (Number(p.purchaseAmount) || 0) - (Number(p.amountPaid) || 0)),
     0
+  );
+  const totalPages = Math.max(1, Math.ceil(purchases.length / PURCHASES_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedPurchases = purchases.slice(
+    (currentPage - 1) * PURCHASES_PAGE_SIZE,
+    currentPage * PURCHASES_PAGE_SIZE
   );
 
   return (
@@ -404,6 +441,7 @@ export default function PurchasesPage() {
             }
           />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
@@ -422,13 +460,22 @@ export default function PurchasesPage() {
                   <th className="text-center px-3.5 py-3.5 font-semibold">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E9E2]">
-                {purchases.map((p) => {
+              <tbody
+                key={`purchases-page-${currentPage}`}
+                className={`divide-y divide-[#E5E9E2] ${
+                  pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
+                }`}
+              >
+                {paginatedPurchases.map((p, idx) => {
                   const farmerCost = Number(p.purchaseAmount) || 0;
                   const farmerBalance = Math.max(0, farmerCost - (Number(p.amountPaid) || 0));
                   const labourVal = Number(p.labourCost ?? p.transportCost ?? 0);
                   return (
-                    <tr key={p.id} className="hover:bg-[#F8F7F0]/60">
+                    <tr
+                      key={p.id}
+                      style={{ '--row-delay': `${idx * 22}ms` } as React.CSSProperties}
+                      className="jv-stagger-row hover:bg-[#F8F7F0]/60 transition-colors"
+                    >
                       <td className="px-3.5 py-3.5 font-mono text-xs font-bold text-[#245C3A] whitespace-nowrap">
                         {p.purchaseNumber}
                         {p.isArchived && (
@@ -468,7 +515,7 @@ export default function PurchasesPage() {
                         <PaymentStatusBadge status={p.paymentStatus} />
                       </td>
                       <td className="px-3.5 py-3.5">
-                        <div className="flex items-center justify-center gap-1">
+                        <div className="flex items-center justify-center gap-1.5">
                           <button
                             onClick={() => setViewing(p)}
                             className="p-1.5 rounded-lg text-[#245C3A] hover:bg-[#245C3A]/10"
@@ -484,17 +531,15 @@ export default function PurchasesPage() {
                             <Pencil className="w-4 h-4" />
                           </button>
                           {farmerBalance > 0 && (
-                            <button
-                              onClick={() => {
-                                setError('');
-                                setPayModal({ ...p, remainingPayment: farmerBalance });
-                                setPayAmount(String(farmerBalance));
-                              }}
-                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50"
-                              title="Record Farmer Payment"
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => openPayBalanceModal(p)}
+                              title="Pay Remaining Farmer Balance Due"
                             >
-                              <CheckCircle2 className="w-4 h-4" />
-                            </button>
+                              <Wallet className="w-3.5 h-3.5" />
+                              Pay Due
+                            </Button>
                           )}
                           {!p.isArchived && (
                             <>
@@ -522,6 +567,17 @@ export default function PurchasesPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={currentPage}
+            totalItems={purchases.length}
+            pageSize={PURCHASES_PAGE_SIZE}
+            itemLabel="purchases"
+            onPageChange={(nextPage, direction) => {
+              setPageDirection(direction);
+              setPage(nextPage);
+            }}
+          />
+          </>
         )}
       </Card>
 
@@ -666,6 +722,15 @@ export default function PurchasesPage() {
                 {formatCurrency(remaining)}
               </p>
               <p className="text-[10px] text-[#7A857D]">Leaf Cost - Paid</p>
+              {remaining > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, amountPaid: String(purchaseAmount) })}
+                  className="mt-1 text-[11px] font-semibold text-[#245C3A] underline hover:text-[#173F2A]"
+                >
+                  Pay Full Balance Due
+                </button>
+              )}
             </div>
           </div>
 
@@ -806,6 +871,25 @@ export default function PurchasesPage() {
                 <strong className="text-[#202B24]">Notes:</strong> {viewing.notes}
               </p>
             )}
+
+            {Math.max(0, (Number(viewing.purchaseAmount) || 0) - (Number(viewing.amountPaid) || 0)) > 0 && (
+              <div className="flex justify-end pt-3 border-t border-[#E5E9E2]">
+                <Button
+                  type="button"
+                  onClick={() => openPayBalanceModal(viewing)}
+                >
+                  <Wallet className="w-4 h-4" />
+                  Pay Farmer Balance Due (
+                  {formatCurrency(
+                    Math.max(
+                      0,
+                      (Number(viewing.purchaseAmount) || 0) - (Number(viewing.amountPaid) || 0)
+                    )
+                  )}
+                  )
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Modal>
@@ -888,7 +972,7 @@ export default function PurchasesPage() {
       <Modal
         isOpen={!!payModal}
         onClose={() => setPayModal(null)}
-        title="Record Farmer Payment"
+        title="Pay Farmer Balance Due"
         subtitle={`${payModal?.purchaseNumber} — ${payModal?.farmerName}`}
         size="sm"
       >
@@ -897,28 +981,60 @@ export default function PurchasesPage() {
             {error && (
               <AlertBanner type="error" message={error} onDismiss={() => setError('')} />
             )}
-            <div className="p-3.5 rounded-xl bg-[#F8F7F0] text-sm flex justify-between">
-              <span className="text-[#7A857D]">Farmer Leaf Balance:</span>
-              <span className="font-bold text-red-700">
-                {formatCurrency(payModal.remainingPayment)}
-              </span>
+            <div className="p-3.5 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] space-y-1.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-[#7A857D]">Farmer Leaf Cost:</span>
+                <strong>{formatCurrency(payModal.purchaseAmount)}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#7A857D]">Already Paid to Farmer:</span>
+                <strong className="text-emerald-700">{formatCurrency(payModal.amountPaid)}</strong>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-[#E5E9E2]">
+                <span className="font-semibold text-[#202B24]">Farmer Balance Due:</span>
+                <span className="font-bold text-red-700">
+                  {formatCurrency(payModal.remainingPayment)}
+                </span>
+              </div>
             </div>
-            <Input
-              label="Payment Amount (₹)"
-              type="number"
-              step="0.01"
-              min="1"
-              max={payModal.remainingPayment}
-              required
-              value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
-            />
-            <div className="flex justify-end gap-2 pt-2">
+
+            <div>
+              <Input
+                label="Payment Amount to Pay Now (₹)"
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={payModal.remainingPayment}
+                required
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+              />
+              <div className="flex items-center justify-between mt-1.5 text-xs">
+                <span className="text-[#7A857D]">
+                  Remaining after payment:{' '}
+                  <strong className="text-[#202B24]">
+                    {formatCurrency(
+                      Math.max(0, (Number(payModal.remainingPayment) || 0) - (Number(payAmount) || 0))
+                    )}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPayAmount(String(payModal.remainingPayment))}
+                  className="font-semibold text-[#245C3A] underline hover:text-[#173F2A]"
+                >
+                  Pay Full Due
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E9E2]">
               <Button type="button" variant="secondary" onClick={() => setPayModal(null)}>
                 Cancel
               </Button>
               <Button type="submit" loading={submitting}>
-                Confirm Payment
+                <Wallet className="w-4 h-4" />
+                Confirm Farmer Payment
               </Button>
             </div>
           </form>

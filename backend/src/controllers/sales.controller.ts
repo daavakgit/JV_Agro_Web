@@ -2,16 +2,38 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { saleService } from '../services/sale.service.js';
 
-export const createSaleSchema = z.object({
-  batchId: z.string().min(1, 'Tobacco batch is required'),
-  saleDate: z.string().min(1, 'Sale date is required'),
-  customerName: z.string().min(1, 'Customer name is required'),
-  customerPhone: z.string().optional(),
-  customerAddress: z.string().optional(),
-  quantitySold: z.number().positive('Quantity sold must be greater than zero'),
-  ratePerUnit: z.number().positive('Rate per unit must be greater than zero'),
-  amountPaid: z.number().nonnegative().optional(),
-  paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional(),
+export const createSaleSchema = z
+  .object({
+    batchId: z.string().optional(),
+    saleDate: z.string().min(1, 'Sale date is required'),
+    customerName: z.string().min(1, 'Buyer / Customer name is required'),
+    customerPhone: z.string().optional(),
+    customerAddress: z.string().optional(),
+    muttaiWeights: z
+      .array(
+        z.union([
+          z.number().positive('Muttai weight must be greater than zero'),
+          z.object({ weightKg: z.number().positive('Muttai weight must be greater than zero') }),
+        ])
+      )
+      .optional(),
+    quantitySold: z.number().positive('Quantity sold must be greater than zero').optional(),
+    ratePerUnit: z.number().positive('Price per KG must be greater than zero'),
+    amountPaid: z.number().nonnegative().optional(),
+    amountReceived: z.number().nonnegative().optional(),
+    paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional(),
+    paymentMethod: z.string().optional(),
+    notes: z.string().optional(),
+  })
+  .refine(
+    (val) =>
+      (Array.isArray(val.muttaiWeights) && val.muttaiWeights.length > 0) ||
+      (typeof val.quantitySold === 'number' && val.quantitySold > 0),
+    { message: 'Add at least one muttai weight or total quantity sold' }
+  );
+
+export const recordSalePaymentSchema = z.object({
+  amount: z.number().positive('Payment amount must be greater than zero'),
   paymentMethod: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -45,6 +67,19 @@ export class SalesController {
       res.status(201).json({
         success: true,
         message: 'Sale finalized, inventory batch stock adjusted, and invoice generated',
+        data: sale,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async recordPayment(req: Request, res: Response): Promise<void> {
+    try {
+      const sale = await saleService.recordPayment(String(req.params.id), req.body);
+      res.status(200).json({
+        success: true,
+        message: 'Customer payment recorded and invoice balance updated',
         data: sale,
       });
     } catch (error: any) {

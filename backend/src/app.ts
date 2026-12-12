@@ -19,6 +19,7 @@ import expensesRoutes from './routes/expenses.routes.js';
 import reportsRoutes from './routes/reports.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
+import workerPortalRoutes from './routes/workerPortal.routes.js';
 
 export const createApp = () => {
   const app = express();
@@ -64,6 +65,7 @@ export const createApp = () => {
   app.use('/api/reports', reportsRoutes);
   app.use('/api/users', usersRoutes);
   app.use('/api/settings', settingsRoutes);
+  app.use('/api/worker-portal', workerPortalRoutes);
 
   // Fallback 404
   app.use((_req, res) => {

@@ -8,17 +8,20 @@ generator client {
 }
 
 model User {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  name         String
-  username     String    @unique
-  email        String    @unique
-  passwordHash String
-  role         String    @default("STAFF") // ADMIN or STAFF
-  permissions  String[]  @default(["farmers", "purchases", "inventory", "processing", "workers", "salaries", "karuppatti", "sales", "expenses", "reports"])
-  status       String    @default("ACTIVE") // ACTIVE or INACTIVE
-  lastLogin    DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
+  name               String
+  username           String    @unique
+  email              String    @unique
+  passwordHash       String
+  role               String    @default("STAFF") // ADMIN, STAFF, WORKER
+  permissions        String[]  @default(["farmers", "purchases", "inventory", "processing", "workers", "salaries", "karuppatti", "sales", "expenses", "reports"])
+  status             String    @default("ACTIVE") // ACTIVE or INACTIVE
+  mustChangePassword Boolean   @default(false)
+  workerId           String?   @db.ObjectId
+  worker             Worker?   @relation("WorkerAccount", fields: [workerId], references: [id], onDelete: SetNull)
+  lastLogin          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 }
 
 model Farmer {
@@ -170,6 +173,7 @@ model Worker {
   status              String          @default("ACTIVE") // ACTIVE, INACTIVE
   joiningDate         DateTime        @default(now())
   notes               String?
+  userAccounts        User[]          @relation("WorkerAccount")
   workLogs            WorkerWorkLog[]
   advances            WorkerAdvance[]
   weeklySalaries      WeeklySalary[]
@@ -272,26 +276,39 @@ model KaruppattiPurchase {
 }
 
 model Sale {
-  id              String   @id @default(auto()) @map("_id") @db.ObjectId
-  invoiceNumber   String   @unique
+  id              String           @id @default(auto()) @map("_id") @db.ObjectId
+  invoiceNumber   String           @unique
   saleDate        DateTime
-  batchId         String   @db.ObjectId
-  batch           Batch    @relation(fields: [batchId], references: [id])
-  batchNumber     String
+  batchId         String?          @db.ObjectId
+  batch           Batch?           @relation(fields: [batchId], references: [id])
+  batchNumber     String?
   customerName    String
   customerPhone   String?
   customerAddress String?
+  muttaiCount     Int              @default(0)
   quantitySold    Float
-  quantityUnit    String   @default("Kg")
+  quantityUnit    String           @default("Kg")
   ratePerUnit     Float
   totalSaleAmount Float
-  paymentStatus   String   @default("PAID")
-  paymentMethod   String   @default("CASH")
-  amountPaid      Float    @default(0)
-  balanceDue      Float    @default(0)
+  paymentStatus   String           @default("PAID")
+  paymentMethod   String           @default("CASH")
+  amountPaid      Float            @default(0)
+  balanceDue      Float            @default(0)
   notes           String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  muttaiItems     SaleMuttaiItem[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+}
+
+model SaleMuttaiItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  saleId    String   @db.ObjectId
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  muttaiNo  Int
+  weightKg  Float
+  ratePerKg Float
+  amount    Float
+  createdAt DateTime @default(now())
 }
 
 model Expense {
