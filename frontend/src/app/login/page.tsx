@@ -1,21 +1,26 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
 import api, { getErrorMessage } from '@/lib/api';
+import { BrandLogo } from '@/components/brand/BrandLogo';
+import { FloatingBotanicals } from '@/components/cinematic/FloatingBotanicals';
+import { MagneticWrapper } from '@/components/cinematic/MagneticButton';
 import { Button, Input, Modal, AlertBanner } from '@/components/ui';
-import { Leaf, Eye, EyeOff, Lock, User, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, User, ArrowRight, ArrowLeft, Loader2 } from 'lucide-react';
 
 export default function LoginPage() {
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Forgot Password state
+  // Forgot Password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotMsg, setForgotMsg] = useState('');
@@ -56,159 +61,178 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F8F7F0]">
-      {/* Left Brand Showcase */}
-      <div className="lg:w-5/12 bg-[#173F2A] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
-        <div className="relative z-10">
-          <div className="flex items-center gap-3.5 mb-10">
-            <div className="w-12 h-12 rounded-2xl bg-[#D4A84B] text-[#173F2A] flex items-center justify-center shadow-md">
-              <Leaf className="w-7 h-7 stroke-[2.2]" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-wide">J&V AGRO INDUSTRIES</h1>
-              <p className="text-xs uppercase tracking-[0.2em] text-[#D4A84B] font-medium">
-                Business Management System
-              </p>
-            </div>
-          </div>
+    <div className="relative min-h-screen w-full overflow-hidden bg-[#052E24] flex flex-col justify-between">
+      {/* Full-Screen Cinematic Scenery + Side Backlit Leaves + Horizon Farm Row */}
+      <motion.div
+        initial={{ scale: 1.06, opacity: 0.88 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ duration: 1.25, ease: 'easeOut' }}
+        className="absolute inset-0 z-0 pointer-events-none"
+      >
+        <img
+          src="/images/login-scenery.jpg"
+          alt="J&V Agro Industries sunlit farm fields and tobacco leaves"
+          className="w-full h-full object-cover object-center"
+        />
+        {/* Soft perimeter vignette only — keeps golden farm horizon and backlit foliage vibrant */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 56%, rgba(5,46,36,0.06) 0%, rgba(5,46,36,0.34) 72%, rgba(4,34,26,0.62) 100%)',
+          }}
+        />
+      </motion.div>
 
-          <h2 className="text-3xl sm:text-4xl font-bold leading-tight tracking-tight text-white max-w-md">
-            Rooted in Tradition.
-            <br />
-            <span className="text-[#D4A84B]">Built on Trust.</span>
-          </h2>
-          <p className="mt-5 text-white/75 text-sm sm:text-base max-w-md leading-relaxed">
-            Enterprise management suite for tobacco leaf procurement, multi-stage warehouse
-            processing, worker wage & advance settlement, Karuppatti sourcing, sales invoicing,
-            and live financial accounting.
-          </p>
-        </div>
-
-        <div className="relative z-10 mt-12 pt-8 border-t border-white/10 space-y-3">
-          <div className="flex items-center gap-2.5 text-xs text-white/75">
-            <ShieldCheck className="w-4 h-4 text-[#D4A84B]" />
-            <span>Role-Based Access Control (Admin, Staff &amp; Individual Worker Portal)</span>
-          </div>
-          <p className="text-xs text-white/50">
-            © {new Date().getFullYear()} J&V AGRO INDUSTRIES. All rights reserved.
-          </p>
-        </div>
+      {/* Ambient Floating Leaves & Sunlight Dust Motes */}
+      <div className="absolute inset-0 z-[1] pointer-events-none">
+        <FloatingBotanicals variant="login" />
       </div>
 
-      {/* Right Login Card */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md bg-white border border-[#E5E9E2] rounded-2xl shadow-card p-8 sm:p-10">
-          <div className="mb-7">
-            <h3 className="text-2xl font-bold text-[#202B24]">Sign In</h3>
-            <p className="text-sm text-[#7A857D] mt-1">
-              Enter your authorized credentials to access the ERP dashboard.
-            </p>
-          </div>
+      {/* Subtle Top-Left Return Link */}
+      <div className="relative z-10 max-w-7xl mx-auto w-full px-5 sm:px-8 pt-5 flex items-center justify-between">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium text-[#F4F7F5]/85 hover:text-white bg-[#0A2E22]/50 hover:bg-[#0A2E22]/85 backdrop-blur-md border border-white/15 transition-all"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-[#8BEA38]" />
+          <span>Back to Home</span>
+        </Link>
+      </div>
 
-          {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
+      {/* Centered Frosted White-Mint Login Card with Luminous Emerald Halo */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-6">
+        <div className="relative w-full max-w-[404px]">
+          {/* Soft green backlight halo behind glass card */}
+          <div
+            aria-hidden="true"
+            className="absolute -inset-2 rounded-[32px] bg-[#22D377]/30 blur-2xl pointer-events-none"
+          />
 
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
-                Email or Username <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-[#7A857D] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+            className="relative w-full rounded-[26px] bg-white/95 backdrop-blur-xl border border-white shadow-[0_0_45px_rgba(255,255,255,0.38),0_0_65px_rgba(34,211,119,0.4),0_26px_70px_rgba(2,20,12,0.5)] px-7 py-8 sm:px-9 sm:py-9 text-[#12372A]"
+          >
+            {/* Top Centered Brand Logo */}
+            <div className="flex flex-col items-center text-center">
+              <BrandLogo variant="dark" size="lg" />
+
+              <h1 className="mt-5 text-[25px] sm:text-[27px] font-bold text-[#0F2419] tracking-tight leading-tight">
+                Welcome Back!
+              </h1>
+              <p className="text-[12.5px] sm:text-[13px] font-medium text-[#3B5245] mt-1">
+                Sign in to continue to your account
+              </p>
+            </div>
+
+            {error && (
+              <div className="mt-5">
+                <AlertBanner type="error" message={error} onDismiss={() => setError('')} />
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="mt-6 space-y-3.5">
+              {/* Username / Email Rounded Input */}
+              <motion.div whileFocus={{ scale: 1.004 }} className="relative group">
+                <User
+                  className="w-[17px] h-[17px] text-[#173E29] group-focus-within:text-[#00A86B] transition-colors absolute left-3.5 top-1/2 -translate-y-1/2"
+                  fill="currentColor"
+                />
                 <input
                   type="text"
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="admin@jvagro.com or admin"
-                  className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-[#E5E9E2] rounded-xl text-[#202B24] focus:outline-none focus:border-[#245C3A] focus:ring-2 focus:ring-[#245C3A]/15"
+                  placeholder="Username / Email"
+                  aria-label="Username or Email"
+                  className="w-full pl-10 pr-4 py-2.5 sm:py-3 text-[13.5px] bg-[#F4F6F5] border border-[#E2E8E4] rounded-xl text-[#0F2419] placeholder:text-[#63786C] shadow-[inset_0_1px_2px_rgba(10,40,24,0.03)] focus:outline-none focus:bg-white focus:border-[#0EA45C] focus:ring-4 focus:ring-[#00C878]/20 transition-all"
                 />
-              </div>
-            </div>
+              </motion.div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
-                Password <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-[#7A857D] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              {/* Password Rounded Input with Visibility Toggle */}
+              <div className="relative group">
+                <Lock
+                  className="w-[17px] h-[17px] text-[#173E29] group-focus-within:text-[#00A86B] transition-colors absolute left-3.5 top-1/2 -translate-y-1/2"
+                  fill="currentColor"
+                />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-11 py-2.5 text-sm bg-white border border-[#E5E9E2] rounded-xl text-[#202B24] focus:outline-none focus:border-[#245C3A] focus:ring-2 focus:ring-[#245C3A]/15"
+                  placeholder="Password"
+                  aria-label="Password"
+                  className="w-full pl-10 pr-10 py-2.5 sm:py-3 text-[13.5px] bg-[#F4F6F5] border border-[#E2E8E4] rounded-xl text-[#0F2419] placeholder:text-[#63786C] shadow-[inset_0_1px_2px_rgba(10,40,24,0.03)] focus:outline-none focus:bg-white focus:border-[#0EA45C] focus:ring-4 focus:ring-[#00C878]/20 transition-all"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#7A857D] hover:text-[#202B24]"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#445C4E] hover:text-[#0F2419] transition-colors"
                   aria-label="Toggle password visibility"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPassword ? <EyeOff className="w-[17px] h-[17px]" /> : <Eye className="w-[17px] h-[17px]" />}
                 </button>
               </div>
-            </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 cursor-pointer text-[#202B24]">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-[#E5E9E2] accent-[#245C3A]"
-                />
-                <span>Remember me for 30 days</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setForgotOpen(true);
-                  setForgotMsg('');
-                }}
-                className="font-semibold text-[#245C3A] hover:underline"
-              >
-                Forgot password?
-              </button>
-            </div>
+              {/* Remember Me + Forgot Password */}
+              <div className="flex items-center justify-between px-0.5 pt-1 text-[12px]">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-[#1F3528] font-medium select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded-[4px] border border-[#5B7265] accent-[#0D8A56] cursor-pointer"
+                  />
+                  <span>Remember Me</span>
+                </label>
 
-            <Button type="submit" loading={loading} size="lg" className="w-full">
-              Sign In to Dashboard
-            </Button>
-          </form>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotOpen(true);
+                    setForgotMsg('');
+                  }}
+                  className="font-semibold text-[#0F8C56] hover:text-[#075C38] hover:underline transition-colors"
+                >
+                  Forgot Password?
+                </button>
+              </div>
 
-          {/* Default Accounts Reference for Setup Verification */}
-          <div className="mt-7 pt-5 border-t border-[#E5E9E2] text-xs text-[#7A857D]">
-            <p className="font-semibold text-[#202B24] mb-1.5">Default Initial Credentials:</p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIdentifier('admin@jvagro.com');
-                  setPassword('admin123');
-                }}
-                className="text-left p-2.5 rounded-lg bg-[#F8F7F0] hover:bg-[#ECEAE0] border border-[#E5E9E2] transition-colors"
-              >
-                <p className="font-bold text-[#245C3A]">Admin</p>
-                <p className="truncate">admin@jvagro.com</p>
-                <p className="text-[11px] opacity-80">Pass: admin123</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIdentifier('staff@jvagro.com');
-                  setPassword('staff123');
-                }}
-                className="text-left p-2.5 rounded-lg bg-[#F8F7F0] hover:bg-[#ECEAE0] border border-[#E5E9E2] transition-colors"
-              >
-                <p className="font-bold text-[#245C3A]">Staff</p>
-                <p className="truncate">staff@jvagro.com</p>
-                <p className="text-[11px] opacity-80">Pass: staff123</p>
-              </button>
-            </div>
-          </div>
+              {/* Full Pill Emerald Gradient Sign In Button */}
+              <div className="pt-2">
+                <MagneticWrapper strength={0.12} className="w-full">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 px-6 rounded-full text-[14.5px] font-bold text-white bg-gradient-to-r from-[#006B43] via-[#0EA45C] to-[#22C56B] hover:from-[#005837] hover:via-[#0B8F50] hover:to-[#1AAF5E] shadow-[0_10px_26px_rgba(14,164,92,0.45)] hover:shadow-[0_14px_34px_rgba(14,164,92,0.6)] active:scale-[0.985] disabled:opacity-60 transition-all duration-200"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Signing In...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Sign In</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </MagneticWrapper>
+              </div>
+            </form>
+
+            {/* Card Footer Copyright */}
+            <p className="mt-6 text-center text-[10.5px] font-medium text-[#4D6356]">
+              © {new Date().getFullYear()} J&amp;V Agro Industries
+            </p>
+          </motion.div>
         </div>
-      </div>
+      </main>
+
+      <div className="h-5 relative z-10" />
 
       {/* Forgot Password Modal */}
       <Modal
@@ -232,7 +256,7 @@ export default function LoginPage() {
               required
               value={forgotEmail}
               onChange={(e) => setForgotEmail(e.target.value)}
-              placeholder="e.g. staff@jvagro.com"
+              placeholder="e.g. admin@jvagro.com or username"
             />
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="secondary" onClick={() => setForgotOpen(false)}>
@@ -248,4 +272,3 @@ export default function LoginPage() {
     </div>
   );
 }
-

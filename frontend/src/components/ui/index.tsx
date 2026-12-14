@@ -1,7 +1,9 @@
 'use client';
 
 import React from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { X, AlertCircle, CheckCircle2, Loader2, Inbox, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // ==========================================
@@ -23,17 +25,23 @@ export function Button({
   ...props
 }: ButtonProps) {
   const variants = {
-    primary: 'bg-[#245C3A] text-white hover:bg-[#173F2A] border border-transparent shadow-sm',
-    secondary: 'bg-[#F8F7F0] text-[#202B24] hover:bg-[#ECEAE0] border border-[#E5E9E2]',
-    outline: 'bg-white text-[#245C3A] border border-[#245C3A]/30 hover:bg-[#245C3A]/5',
-    ghost: 'bg-transparent text-[#202B24] hover:bg-[#F8F7F0] border border-transparent',
-    danger: 'bg-red-600 text-white hover:bg-red-700 border border-transparent shadow-sm',
-    gold: 'bg-[#D4A84B] text-[#173F2A] font-semibold hover:bg-[#C2963D] border border-transparent shadow-sm',
+    primary:
+      'bg-[#176B45] text-white hover:bg-[#0B2B20] border border-transparent shadow-[0_2px_10px_rgba(23,107,69,0.22)] hover:shadow-[0_4px_14px_rgba(11,43,32,0.26)]',
+    secondary:
+      'bg-[#F7F5EE] text-[#26342D] hover:bg-[#EDE9DC] border border-[#DFDCD0]',
+    outline:
+      'bg-white text-[#176B45] border border-[#176B45]/25 hover:bg-[#E8EFE9]/60 hover:border-[#176B45]/45',
+    ghost:
+      'bg-transparent text-[#26342D] hover:bg-[#F7F5EE] border border-transparent',
+    danger:
+      'bg-red-600 text-white hover:bg-red-700 border border-transparent shadow-sm',
+    gold:
+      'bg-[#C5A46D] text-[#0B2B20] font-semibold hover:bg-[#B49158] border border-transparent shadow-[0_2px_10px_rgba(197,164,109,0.28)]',
   };
 
   const sizes = {
-    sm: 'px-3 py-1.5 text-xs rounded-lg gap-1.5',
-    md: 'px-4 py-2 text-sm rounded-lg gap-2',
+    sm: 'px-3.5 py-1.5 text-xs rounded-xl gap-1.5',
+    md: 'px-4 py-2 text-sm rounded-xl gap-2',
     lg: 'px-5 py-2.5 text-base rounded-xl gap-2',
   };
 
@@ -41,7 +49,7 @@ export function Button({
     <button
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center font-medium transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[#245C3A]/30 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap',
+        'inline-flex items-center justify-center font-medium transition-all duration-200 active:scale-[0.985] focus:outline-none focus:ring-2 focus:ring-[#176B45]/30 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap',
         variants[variant],
         sizes[size],
         className
@@ -60,14 +68,19 @@ export function Button({
 export function Card({
   children,
   className,
+  glass = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  glass?: boolean;
 }) {
   return (
     <div
       className={cn(
-        'bg-white border border-[#E5E9E2] rounded-xl shadow-card',
+        'rounded-2xl transition-shadow duration-200',
+        glass
+          ? 'bg-gradient-to-br from-white/95 via-[#FAFBF8]/95 to-[#F3F5EE]/95 backdrop-blur-md border border-white/80 shadow-[0_18px_42px_-14px_rgba(4,20,14,0.45)]'
+          : 'bg-white border border-[#E4E7DF] shadow-[0_2px_14px_-4px_rgba(11,43,32,0.06)]',
         className
       )}
     >
@@ -82,43 +95,135 @@ export function Card({
 export function StatCard({
   title,
   value,
+  numericValue,
+  formatter,
   subtitle,
   icon: Icon,
   accent = 'green',
+  variant = 'default',
+  showSparkline = false,
+  glass = false,
 }: {
   title: string;
   value: string | number;
+  numericValue?: number;
+  formatter?: (val: number) => string;
   subtitle?: string;
   icon?: React.ComponentType<{ className?: string }>;
   accent?: 'green' | 'gold' | 'dark' | 'red' | 'neutral';
+  variant?: 'default' | 'emerald' | 'deep-emerald' | 'gold';
+  showSparkline?: boolean;
+  glass?: boolean;
 }) {
-  const iconBg = {
-    green: 'bg-[#245C3A]/10 text-[#245C3A]',
-    gold: 'bg-[#D4A84B]/15 text-[#9B7523]',
-    dark: 'bg-[#173F2A] text-[#D4A84B]',
-    red: 'bg-red-50 text-red-700',
-    neutral: 'bg-[#F8F7F0] text-[#7A857D]',
+  const isHeroDark = variant === 'emerald' || variant === 'deep-emerald' || variant === 'gold';
+
+  const heroSurface = {
+    default: glass
+      ? 'bg-gradient-to-br from-white/95 via-[#FAFBF8]/95 to-[#F2F4EC]/95 backdrop-blur-md border-white/80 shadow-[0_14px_34px_-12px_rgba(4,20,14,0.42)] hover:-translate-y-0.5'
+      : 'bg-white border-[#E4E7DF] hover:border-[#176B45]/30 hover:-translate-y-0.5',
+    emerald:
+      'bg-gradient-to-br from-[#176B45]/95 via-[#124A35]/95 to-[#0B2B20]/95 backdrop-blur-md border-[#3CA875]/45 text-white shadow-[0_14px_32px_-10px_rgba(4,20,14,0.5)] hover:-translate-y-0.5',
+    'deep-emerald':
+      'bg-gradient-to-br from-[#124A35]/95 via-[#0E3A29]/95 to-[#082218]/95 backdrop-blur-md border-[#2D8B62]/45 text-white shadow-[0_14px_32px_-10px_rgba(4,20,14,0.52)] hover:-translate-y-0.5',
+    gold:
+      'bg-gradient-to-br from-[#9D8047]/95 via-[#7B6131]/95 to-[#433318]/95 backdrop-blur-md border-[#C5A46D]/55 text-white shadow-[0_14px_32px_-10px_rgba(45,32,12,0.5)] hover:-translate-y-0.5',
   };
 
+  const iconBg = isHeroDark
+    ? {
+        green: 'bg-white/15 text-[#E8EFE9] ring-1 ring-white/30',
+        gold: 'bg-[#C5A46D]/25 text-[#F7E8C8] ring-1 ring-[#C5A46D]/50',
+        dark: 'bg-white/15 text-white ring-1 ring-white/30',
+        red: 'bg-red-500/25 text-red-100 ring-1 ring-red-300/35',
+        neutral: 'bg-white/12 text-white/90 ring-1 ring-white/25',
+      }
+    : {
+        green: 'bg-[#E8EFE9] text-[#176B45] ring-1 ring-[#176B45]/15',
+        gold: 'bg-[#C5A46D]/18 text-[#8E6C32] ring-1 ring-[#C5A46D]/35',
+        dark: 'bg-[#0B2B20] text-[#C5A46D] shadow-sm',
+        red: 'bg-red-50 text-red-700 ring-1 ring-red-200/70',
+        neutral: 'bg-[#F7F5EE] text-[#58665E] ring-1 ring-[#E4E7DF]',
+      };
+
+  const renderedValue =
+    typeof numericValue === 'number' && formatter ? (
+      <AnimatedNumber value={numericValue} formatter={formatter} />
+    ) : (
+      value
+    );
+
   return (
-    <Card className="p-5 flex items-start justify-between gap-4 hover:border-[#245C3A]/30 transition-colors">
-      <div className="min-w-0">
-        <p className="text-xs font-medium uppercase tracking-wider text-[#7A857D] truncate">
-          {title}
-        </p>
-        <p className="text-2xl font-bold text-[#202B24] mt-1.5 tracking-tight truncate">
-          {value}
-        </p>
-        {subtitle && (
-          <p className="text-xs text-[#7A857D] mt-1 truncate">{subtitle}</p>
-        )}
-      </div>
-      {Icon && (
-        <div className={cn('p-2.5 rounded-xl shrink-0', iconBg[accent])}>
+    <div
+      className={cn(
+        'relative overflow-hidden rounded-2xl border p-5 flex items-start justify-between gap-3.5 transition-all duration-200 hover:shadow-[0_16px_34px_-10px_rgba(4,20,14,0.28)]',
+        heroSurface[variant]
+      )}
+    >
+      {/* Subtle decorative glow + optional rising sparkline bars */}
+      {isHeroDark && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -bottom-6 w-28 h-28 rounded-full bg-white/10 blur-2xl"
+        />
+      )}
+
+      {showSparkline && (
+        <svg
+          viewBox="0 0 80 42"
+          fill="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 bottom-2 w-20 h-10 opacity-35"
+        >
+          <rect x="6" y="28" width="8" height="14" rx="2" fill="currentColor" opacity="0.45" />
+          <rect x="19" y="22" width="8" height="20" rx="2" fill="currentColor" opacity="0.55" />
+          <rect x="32" y="25" width="8" height="17" rx="2" fill="currentColor" opacity="0.6" />
+          <rect x="45" y="14" width="8" height="28" rx="2" fill="currentColor" opacity="0.72" />
+          <rect x="58" y="8" width="8" height="34" rx="2" fill="currentColor" opacity="0.88" />
+          <path d="M8 25L23 19L36 21L49 11L64 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      )}
+
+      {Icon && isHeroDark && (
+        <div className={cn('relative z-10 p-3 rounded-full shrink-0 self-center', iconBg[accent])}>
           <Icon className="w-5 h-5" />
         </div>
       )}
-    </Card>
+
+      <div className="relative z-10 min-w-0 flex-1">
+        <p
+          className={cn(
+            'text-[11px] font-semibold uppercase tracking-[0.08em] truncate',
+            isHeroDark ? 'text-white/85' : 'text-[#5C6B62]'
+          )}
+        >
+          {title}
+        </p>
+        <p
+          className={cn(
+            'text-2xl font-bold mt-1.5 tracking-tight tabular-nums truncate',
+            isHeroDark ? 'text-white' : 'text-[#0B2B20]'
+          )}
+        >
+          {renderedValue}
+        </p>
+        {subtitle && (
+          <p
+            className={cn(
+              'text-xs mt-1 truncate',
+              isHeroDark ? 'text-white/80' : 'text-[#6A7870]'
+            )}
+          >
+            {subtitle}
+          </p>
+        )}
+      </div>
+
+      {Icon && !isHeroDark && (
+        <div className={cn('relative z-10 p-2.5 rounded-xl shrink-0', iconBg[accent])}>
+          <Icon className="w-5 h-5" />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -136,14 +241,14 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full">
         {label && (
-          <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
+          <label className="block text-xs font-semibold text-[#26342D] mb-1.5 tracking-wide">
             {label} {props.required && <span className="text-red-500">*</span>}
           </label>
         )}
         <input
           ref={ref}
           className={cn(
-            'w-full px-3.5 py-2 text-sm bg-white border border-[#E5E9E2] rounded-lg text-[#202B24] placeholder:text-[#7A857D]/70 focus:outline-none focus:border-[#245C3A] focus:ring-2 focus:ring-[#245C3A]/15 transition-colors disabled:bg-[#F8F7F0] disabled:text-[#7A857D]',
+            'w-full px-3.5 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/75 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_0_0_4px_rgba(197,164,109,0.1)] transition-all duration-200 disabled:bg-[#F7F5EE] disabled:text-[#7A857D]',
             error && 'border-red-400 focus:border-red-500 focus:ring-red-200',
             className
           )}
@@ -151,7 +256,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
         />
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
         {helperText && !error && (
-          <p className="mt-1 text-xs text-[#7A857D]">{helperText}</p>
+          <p className="mt-1 text-xs text-[#6A7870]">{helperText}</p>
         )}
       </div>
     );
@@ -171,14 +276,14 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
     return (
       <div className="w-full">
         {label && (
-          <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
+          <label className="block text-xs font-semibold text-[#26342D] mb-1.5 tracking-wide">
             {label} {props.required && <span className="text-red-500">*</span>}
           </label>
         )}
         <select
           ref={ref}
           className={cn(
-            'w-full px-3.5 py-2 text-sm bg-white border border-[#E5E9E2] rounded-lg text-[#202B24] focus:outline-none focus:border-[#245C3A] focus:ring-2 focus:ring-[#245C3A]/15 transition-colors disabled:bg-[#F8F7F0]',
+            'w-full px-3.5 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200 disabled:bg-[#F7F5EE]',
             error && 'border-red-400',
             className
           )}
@@ -208,7 +313,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
     return (
       <div className="w-full">
         {label && (
-          <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
+          <label className="block text-xs font-semibold text-[#26342D] mb-1.5 tracking-wide">
             {label} {props.required && <span className="text-red-500">*</span>}
           </label>
         )}
@@ -216,7 +321,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           rows={3}
           className={cn(
-            'w-full px-3.5 py-2 text-sm bg-white border border-[#E5E9E2] rounded-lg text-[#202B24] placeholder:text-[#7A857D]/70 focus:outline-none focus:border-[#245C3A] focus:ring-2 focus:ring-[#245C3A]/15 transition-colors',
+            'w-full px-3.5 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/75 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_0_0_4px_rgba(197,164,109,0.1)] transition-all duration-200',
             error && 'border-red-400',
             className
           )}
@@ -288,7 +393,7 @@ export function Modal({
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
-  if (!isOpen) return null;
+  const prefersReduced = useReducedMotion();
 
   const sizes = {
     sm: 'max-w-md',
@@ -298,29 +403,51 @@ export function Modal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#173F2A]/40 backdrop-blur-[2px] overflow-y-auto no-print">
-      <div
-        className={cn(
-          'w-full bg-white rounded-2xl border border-[#E5E9E2] shadow-elevated overflow-hidden my-auto',
-          sizes[size]
-        )}
-      >
-        <div className="flex items-start justify-between px-6 py-4 border-b border-[#E5E9E2] bg-[#F8F7F0]/60">
-          <div>
-            <h3 className="text-lg font-bold text-[#202B24]">{title}</h3>
-            {subtitle && <p className="text-xs text-[#7A857D] mt-0.5">{subtitle}</p>}
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[#7A857D] hover:text-[#202B24] hover:bg-[#E5E9E2]/60 transition-colors"
-            aria-label="Close modal"
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="jv-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: prefersReduced ? 0 : 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B2B20]/50 backdrop-blur-[4px] overflow-y-auto no-print"
+        >
+          <motion.div
+            key="jv-modal-panel"
+            initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
+            animate={prefersReduced ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ duration: prefersReduced ? 0.1 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className={cn(
+              'w-full bg-white rounded-2xl border border-[#DFDCD0] shadow-[0_28px_70px_-15px_rgba(11,43,32,0.38)] overflow-hidden my-auto',
+              sizes[size]
+            )}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        <div className="p-6 max-h-[80vh] overflow-y-auto">{children}</div>
-      </div>
-    </div>
+            {/* Refined Champagne-Gold luxury top hairline */}
+            <div className="h-1 w-full bg-gradient-to-r from-[#0B2B20] via-[#C5A46D] to-[#176B45]" />
+
+            <div className="flex items-start justify-between px-6 py-4 border-b border-[#E8E5DA] bg-[#F7F5EE]/90">
+              <div>
+                <h3 className="text-lg font-bold text-[#0B2B20] tracking-tight">{title}</h3>
+                {subtitle && <p className="text-xs text-[#6A7870] mt-0.5">{subtitle}</p>}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-xl text-[#6A7870] hover:text-[#176B45] hover:bg-[#E8EFE9] hover:rotate-90 transition-all duration-200"
+                aria-label="Close modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 max-h-[80vh] overflow-y-auto bg-gradient-to-b from-white to-[#FAF9F5]/60">
+              {children}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -339,9 +466,9 @@ export function PageHeader({
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
       <div>
-        <h1 className="text-2xl font-bold text-[#202B24] tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-bold text-[#0B2B20] tracking-tight">{title}</h1>
         {description && (
-          <p className="text-sm text-[#7A857D] mt-1">{description}</p>
+          <p className="text-sm text-[#6A7870] mt-1">{description}</p>
         )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2.5">{actions}</div>}

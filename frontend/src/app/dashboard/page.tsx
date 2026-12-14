@@ -2,13 +2,14 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
+import { useAuth } from '@/context/AuthContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
   StatCard,
-  PageHeader,
   LoadingState,
   AlertBanner,
   Badge,
@@ -30,6 +31,8 @@ import {
   RefreshCw,
   ArrowRight,
   AlertTriangle,
+  Leaf,
+  Sparkles,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -49,9 +52,20 @@ import {
   Legend,
 } from 'recharts';
 
-const CHART_COLORS = ['#245C3A', '#D4A84B', '#173F2A', '#5B8A6E', '#9B7523', '#7A857D', '#A3483B'];
+const CHART_COLORS = ['#176B45', '#C5A46D', '#0B2B20', '#4A8B6B', '#9D7B43', '#6E8579', '#A84B3E'];
+
+const LUXURY_TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: 'rgba(255, 255, 255, 0.96)',
+  borderColor: '#E4E7DF',
+  borderRadius: '12px',
+  boxShadow: '0 14px 32px -10px rgba(11, 43, 32, 0.2)',
+  fontSize: '12px',
+  color: '#26342D',
+};
 
 export default function DashboardPage() {
+  const { user } = useAuth();
+  const prefersReduced = useReducedMotion();
   const [summary, setSummary] = useState<any>(null);
   const [charts, setCharts] = useState<any>(null);
   const [recent, setRecent] = useState<any>(null);
@@ -81,251 +95,339 @@ export default function DashboardPage() {
     fetchDashboard();
   }, []);
 
+  const sectionAnim = (delay = 0) =>
+    prefersReduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 12 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.36, delay, ease: [0.22, 1, 0.36, 1] },
+        };
+
   return (
-    <AppLayout pageTitle="Executive Dashboard">
-      <PageHeader
-        title="Business Overview"
-        description="Live operational metrics and financial performance calculated directly from business records."
-        actions={
-          <Button variant="secondary" size="sm" onClick={fetchDashboard} loading={loading}>
-            <RefreshCw className="w-4 h-4" />
+    <AppLayout pageTitle="Executive Dashboard" immersive>
+      {/* Floating Hero Greeting directly over the panoramic sunrise farm backdrop */}
+      <motion.div
+        {...sectionAnim(0)}
+        className="relative flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2 pb-6"
+      >
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B2B20]/65 backdrop-blur-md border border-[#C5A46D]/55 text-[11px] font-semibold text-[#F6E6C6] tracking-wide shadow-sm">
+            <Sparkles className="w-3 h-3 text-[#C5A46D]" />
+            <span>Live Business Overview</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]">
+            Welcome Back, {user?.name || 'Admin'}!
+          </h2>
+          <p className="text-xs sm:text-sm text-[#E8EFE9]/95 max-w-2xl drop-shadow-[0_1px_6px_rgba(0,0,0,0.7)]">
+            Live operational metrics and financial performance calculated directly from business records.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <Button
+            variant="gold"
+            size="sm"
+            onClick={fetchDashboard}
+            loading={loading}
+            className="rounded-xl px-4 py-2 shadow-[0_8px_20px_rgba(197,164,109,0.35)]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
             Refresh Data
           </Button>
-        }
-      />
+        </div>
+      </motion.div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
 
       {loading || !summary ? (
-        <LoadingState message="Calculating live financial & operational overview..." />
+        <Card glass className="py-6">
+          <LoadingState message="Calculating live financial & operational overview..." />
+        </Card>
       ) : (
         <div className="space-y-6">
           {/* Row 1: Primary Financial Highlights */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard
               title="Total Revenue"
               value={formatCurrency(summary.totalRevenue)}
+              numericValue={Number(summary.totalRevenue || 0)}
+              formatter={formatCurrency}
               subtitle={`${summary.totalSalesCount} sales (${formatNumber(summary.totalQuantitySold)} Kg)`}
               icon={IndianRupee}
-              accent="dark"
+              accent="gold"
+              variant="emerald"
+              showSparkline
             />
             <StatCard
               title="Total Business Expenses"
               value={formatCurrency(summary.totalBusinessExpenses)}
+              numericValue={Number(summary.totalBusinessExpenses || 0)}
+              formatter={formatCurrency}
               subtitle="Procurement, Labour, Salaries & Overhead"
               icon={Receipt}
-              accent="gold"
+              accent="green"
+              variant="deep-emerald"
+              showSparkline
             />
             <StatCard
               title="Net Profit"
               value={formatCurrency(summary.netProfit)}
+              numericValue={Number(summary.netProfit || 0)}
+              formatter={formatCurrency}
               subtitle={summary.netProfit >= 0 ? 'Operating Surplus' : 'Net Investment / Deficit'}
               icon={LineChartIcon}
-              accent={summary.netProfit >= 0 ? 'green' : 'red'}
+              accent="gold"
+              variant="gold"
+              showSparkline
             />
             <StatCard
               title="Current Inventory"
               value={`${formatNumber(summary.currentInventory)} Kg`}
+              numericValue={Number(summary.currentInventory || 0)}
+              formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
               subtitle={`Out of ${formatNumber(summary.totalPurchasedQuantity)} Kg procured`}
               icon={Warehouse}
               accent="green"
+              variant="emerald"
+              showSparkline
             />
-          </div>
+          </motion.div>
 
           {/* Row 2: Operational Breakdown Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <motion.div {...sectionAnim(0.1)} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             <StatCard
+              glass
               title="Total Farmers"
               value={formatNumber(summary.totalFarmers)}
+              numericValue={Number(summary.totalFarmers || 0)}
+              formatter={(v) => formatNumber(Math.round(v))}
               subtitle="Registered tobacco growers"
               icon={Users}
               accent="green"
             />
             <StatCard
+              glass
               title="Tobacco Purchases"
               value={formatNumber(summary.totalTobaccoPurchases)}
+              numericValue={Number(summary.totalTobaccoPurchases || 0)}
+              formatter={(v) => formatNumber(Math.round(v))}
               subtitle={`Total cost ${formatCurrency(summary.totalPurchaseCost)}`}
               icon={ShoppingBag}
               accent="gold"
             />
             <StatCard
+              glass
               title="Purchased Quantity"
               value={`${formatNumber(summary.totalPurchasedQuantity)} Kg`}
+              numericValue={Number(summary.totalPurchasedQuantity || 0)}
+              formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
               subtitle="Cumulative leaf procured"
               icon={Scale}
               accent="neutral"
             />
             <StatCard
+              glass
               title="Total Sales Orders"
               value={formatNumber(summary.totalSalesCount)}
+              numericValue={Number(summary.totalSalesCount || 0)}
+              formatter={(v) => formatNumber(Math.round(v))}
               subtitle={`Dispatched ${formatNumber(summary.totalQuantitySold)} Kg`}
               icon={TrendingUp}
               accent="green"
             />
-          </div>
+          </motion.div>
 
           {/* Row 3: Cost Centers & Payroll */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <motion.div {...sectionAnim(0.15)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard
+              glass
               title="Processing Expenses"
               value={formatCurrency(summary.totalProcessingExpenses)}
+              numericValue={Number(summary.totalProcessingExpenses || 0)}
+              formatter={formatCurrency}
               subtitle="All 6 processing stages"
               icon={Factory}
               accent="neutral"
             />
             <StatCard
+              glass
               title="Worker Salaries Paid"
               value={formatCurrency(summary.totalWorkerSalaries)}
+              numericValue={Number(summary.totalWorkerSalaries || 0)}
+              formatter={formatCurrency}
               subtitle={`Pending: ${formatCurrency(summary.pendingWorkerSalaries)}`}
               icon={Wallet}
               accent="green"
             />
             <StatCard
+              glass
               title="Karuppatti Expenses"
               value={formatCurrency(summary.totalKaruppattiExpenses)}
+              numericValue={Number(summary.totalKaruppattiExpenses || 0)}
+              formatter={formatCurrency}
               subtitle="Palm jaggery for Ambram"
               icon={Package}
               accent="gold"
             />
             <StatCard
+              glass
               title="Outstanding Advances"
               value={formatCurrency(summary.totalOutstandingAdvance)}
+              numericValue={Number(summary.totalOutstandingAdvance || 0)}
+              formatter={formatCurrency}
               subtitle="Recoverable from weekly wages"
               icon={AlertTriangle}
               accent="red"
             />
-          </div>
+          </motion.div>
 
           {/* Charts Grid: 6 Required Business Visualizations */}
           {charts && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <motion.div {...sectionAnim(0.2)} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* 1. Profit & Loss Trend Chart */}
-              <Card className="p-5">
-                <div className="mb-4">
-                  <h3 className="text-base font-bold text-[#202B24]">
-                    Profit &amp; Loss Overview (Monthly)
-                  </h3>
-                  <p className="text-xs text-[#7A857D]">
-                    Sales Revenue vs Purchases &amp; Expenses vs Net Profit
-                  </p>
+              <Card glass className="p-6">
+                <div className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
+                      Profit &amp; Loss Overview (Monthly)
+                    </h3>
+                    <p className="text-xs text-[#6A7870] mt-0.5">
+                      Sales Revenue vs Purchases &amp; Expenses vs Net Profit
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#F7F5EE] border border-[#E4E7DF] text-[11px] font-semibold text-[#176B45]">
+                    Monthly Trend
+                  </span>
                 </div>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={charts.monthlyTrends}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E2" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <Tooltip formatter={(v: any) => formatCurrency(v)} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EAEDE6" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={LUXURY_TOOLTIP_STYLE} formatter={(v: any) => formatCurrency(v)} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Line type="monotone" dataKey="sales" name="Sales Revenue" stroke="#245C3A" strokeWidth={2.5} dot={{ r: 3 }} />
-                      <Line type="monotone" dataKey="purchases" name="Purchases" stroke="#D4A84B" strokeWidth={2} />
-                      <Line type="monotone" dataKey="netProfit" name="Net Profit" stroke="#173F2A" strokeWidth={2} strokeDasharray="4 4" />
+                      <Line type="monotone" dataKey="sales" name="Sales Revenue" stroke="#176B45" strokeWidth={2.75} dot={{ r: 3.5, fill: '#176B45' }} activeDot={{ r: 5 }} />
+                      <Line type="monotone" dataKey="purchases" name="Purchases" stroke="#C5A46D" strokeWidth={2.25} dot={{ r: 3, fill: '#C5A46D' }} />
+                      <Line type="monotone" dataKey="netProfit" name="Net Profit" stroke="#0B2B20" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 2.5 }} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
               {/* 2. Daily Tobacco Purchase Chart */}
-              <Card className="p-5">
-                <div className="mb-4">
-                  <h3 className="text-base font-bold text-[#202B24]">
-                    Daily Tobacco Purchases (Last 14 Days)
-                  </h3>
-                  <p className="text-xs text-[#7A857D]">
-                    Daily procurement quantity (Kg)
-                  </p>
+              <Card glass className="p-6">
+                <div className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
+                      Daily Tobacco Purchases (Last 14 Days)
+                    </h3>
+                    <p className="text-xs text-[#6A7870] mt-0.5">
+                      Daily procurement quantity (Kg)
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#F7F5EE] border border-[#E4E7DF] text-[11px] font-semibold text-[#176B45]">
+                    14 Days
+                  </span>
                 </div>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={charts.dailyPurchases}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E2" />
-                      <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <Tooltip formatter={(v: any, name: any) => (name === 'Quantity (Kg)' ? `${formatNumber(v)} Kg` : formatCurrency(v))} />
-                      <Area type="monotone" dataKey="quantity" name="Quantity (Kg)" stroke="#245C3A" fill="#245C3A" fillOpacity={0.18} strokeWidth={2} />
+                      <defs>
+                        <linearGradient id="dailyPurchaseGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#176B45" stopOpacity={0.32} />
+                          <stop offset="95%" stopColor="#176B45" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EAEDE6" vertical={false} />
+                      <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={LUXURY_TOOLTIP_STYLE} formatter={(v: any, name: any) => (name === 'Quantity (Kg)' ? `${formatNumber(v)} Kg` : formatCurrency(v))} />
+                      <Area type="monotone" dataKey="quantity" name="Quantity (Kg)" stroke="#176B45" fill="url(#dailyPurchaseGrad)" strokeWidth={2.5} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
               {/* 3. Monthly Purchases vs Sales Chart */}
-              <Card className="p-5">
-                <div className="mb-4">
-                  <h3 className="text-base font-bold text-[#202B24]">
+              <Card glass className="p-6">
+                <div className="mb-5">
+                  <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
                     Monthly Purchases &amp; Sales Comparison
                   </h3>
-                  <p className="text-xs text-[#7A857D]">
+                  <p className="text-xs text-[#6A7870] mt-0.5">
                     Procurement outlay compared with realized sales revenue
                   </p>
                 </div>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={charts.monthlyTrends}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E2" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <Tooltip formatter={(v: any) => formatCurrency(v)} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EAEDE6" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={LUXURY_TOOLTIP_STYLE} formatter={(v: any) => formatCurrency(v)} />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="purchases" name="Monthly Purchases" fill="#D4A84B" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="sales" name="Monthly Sales" fill="#245C3A" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="purchases" name="Monthly Purchases" fill="#C5A46D" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="sales" name="Monthly Sales" fill="#176B45" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
               {/* 4. Inventory Status Chart */}
-              <Card className="p-5">
-                <div className="mb-4">
-                  <h3 className="text-base font-bold text-[#202B24]">
+              <Card glass className="p-6">
+                <div className="mb-5">
+                  <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
                     Inventory Stock by Processing Stage
                   </h3>
-                  <p className="text-xs text-[#7A857D]">
+                  <p className="text-xs text-[#6A7870] mt-0.5">
                     Current stock quantity (Kg) across warehouse lifecycle stages
                   </p>
                 </div>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={charts.inventoryStatusBreakdown} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E2" />
-                      <XAxis type="number" tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <YAxis dataKey="status" type="category" width={130} tick={{ fontSize: 11, fill: '#202B24' }} />
-                      <Tooltip formatter={(v: any) => `${formatNumber(v)} Kg`} />
-                      <Bar dataKey="totalQuantity" name="Stock (Kg)" fill="#173F2A" radius={[0, 4, 4, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EAEDE6" horizontal={false} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <YAxis dataKey="status" type="category" width={130} tick={{ fontSize: 11, fill: '#26342D' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={LUXURY_TOOLTIP_STYLE} formatter={(v: any) => `${formatNumber(v)} Kg`} />
+                      <Bar dataKey="totalQuantity" name="Stock (Kg)" fill="#0B2B20" radius={[0, 6, 6, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
               {/* 5. Monthly Operational Expense Trend */}
-              <Card className="p-5">
-                <div className="mb-4">
-                  <h3 className="text-base font-bold text-[#202B24]">
+              <Card glass className="p-6">
+                <div className="mb-5">
+                  <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
                     Monthly Operational Expenses
                   </h3>
-                  <p className="text-xs text-[#7A857D]">
+                  <p className="text-xs text-[#6A7870] mt-0.5">
                     Processing labour, salaries, karuppatti, and overhead trends
                   </p>
                 </div>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={charts.monthlyTrends}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E9E2" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#7A857D' }} />
-                      <Tooltip formatter={(v: any) => formatCurrency(v)} />
-                      <Bar dataKey="expenses" name="Operating Expenses" fill="#9B7523" radius={[4, 4, 0, 0]} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EAEDE6" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#6A7870' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={LUXURY_TOOLTIP_STYLE} formatter={(v: any) => formatCurrency(v)} />
+                      <Bar dataKey="expenses" name="Operating Expenses" fill="#B59050" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
               {/* 6. Expense Category Breakdown */}
-              <Card className="p-5">
-                <div className="mb-4">
-                  <h3 className="text-base font-bold text-[#202B24]">
+              <Card glass className="p-6">
+                <div className="mb-5">
+                  <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
                     Expense Distribution by Category
                   </h3>
-                  <p className="text-xs text-[#7A857D]">
+                  <p className="text-xs text-[#6A7870] mt-0.5">
                     Proportion of operational costs across categories
                   </p>
                 </div>
@@ -338,58 +440,61 @@ export default function DashboardPage() {
                         nameKey="category"
                         cx="50%"
                         cy="50%"
-                        innerRadius={55}
-                        outerRadius={95}
-                        paddingAngle={2}
+                        innerRadius={58}
+                        outerRadius={96}
+                        paddingAngle={2.5}
                       >
                         {charts.expenseCategoryBreakdown.map((_: any, idx: number) => (
                           <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v: any) => formatCurrency(v)} />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Tooltip contentStyle={LUXURY_TOOLTIP_STYLE} formatter={(v: any) => formatCurrency(v)} />
+                      <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
-            </div>
+            </motion.div>
           )}
 
           {/* Operational Activity Tables */}
           {recent && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <motion.div {...sectionAnim(0.25)} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Recent Purchases */}
-              <Card className="overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#E5E9E2] flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#202B24]">Recent Tobacco Purchases</h3>
-                  <Link href="/purchases" className="text-xs font-semibold text-[#245C3A] flex items-center gap-1 hover:underline">
+              <Card glass className="overflow-hidden">
+                <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Leaf className="w-4 h-4 text-[#176B45]" />
+                    <h3 className="text-sm font-bold text-[#0B2B20]">Recent Tobacco Purchases</h3>
+                  </div>
+                  <Link href="/purchases" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
                     View All <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-[#F8F7F0] text-xs text-[#7A857D] uppercase">
+                    <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-4 py-2.5 font-semibold">Farmer</th>
-                        <th className="text-left px-4 py-2.5 font-semibold">Date</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Qty</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Total Cost</th>
-                        <th className="text-center px-4 py-2.5 font-semibold">Status</th>
+                        <th className="text-left px-5 py-3 font-semibold">Farmer</th>
+                        <th className="text-left px-5 py-3 font-semibold">Date</th>
+                        <th className="text-right px-5 py-3 font-semibold">Qty</th>
+                        <th className="text-right px-5 py-3 font-semibold">Total Cost</th>
+                        <th className="text-center px-5 py-3 font-semibold">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E5E9E2]">
+                    <tbody className="divide-y divide-[#EAECE6]">
                       {recent.recentPurchases.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-center py-6 text-xs text-[#7A857D]">No purchases recorded yet.</td>
+                          <td colSpan={5} className="text-center py-7 text-xs text-[#6A7870]">No purchases recorded yet.</td>
                         </tr>
                       ) : (
                         recent.recentPurchases.map((p: any) => (
-                          <tr key={p.id} className="hover:bg-[#F8F7F0]/50">
-                            <td className="px-4 py-3 font-medium text-[#202B24]">{p.farmerName}</td>
-                            <td className="px-4 py-3 text-[#7A857D]">{formatDate(p.purchaseDate)}</td>
-                            <td className="px-4 py-3 text-right">{formatNumber(p.tobaccoQuantity)} {p.quantityUnit}</td>
-                            <td className="px-4 py-3 text-right font-semibold">{formatCurrency(p.totalPurchaseCost)}</td>
-                            <td className="px-4 py-3 text-center"><PaymentStatusBadge status={p.paymentStatus} /></td>
+                          <tr key={p.id} className="hover:bg-[#F7F5EE]/75 transition-colors">
+                            <td className="px-5 py-3.5 font-medium text-[#0B2B20]">{p.farmerName}</td>
+                            <td className="px-5 py-3.5 text-[#6A7870]">{formatDate(p.purchaseDate)}</td>
+                            <td className="px-5 py-3.5 text-right tabular-nums">{formatNumber(p.tobaccoQuantity)} {p.quantityUnit}</td>
+                            <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-[#0B2B20]">{formatCurrency(p.totalPurchaseCost)}</td>
+                            <td className="px-5 py-3.5 text-center"><PaymentStatusBadge status={p.paymentStatus} /></td>
                           </tr>
                         ))
                       )}
@@ -399,37 +504,40 @@ export default function DashboardPage() {
               </Card>
 
               {/* Recent Sales */}
-              <Card className="overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#E5E9E2] flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#202B24]">Recent Tobacco Sales</h3>
-                  <Link href="/sales" className="text-xs font-semibold text-[#245C3A] flex items-center gap-1 hover:underline">
+              <Card glass className="overflow-hidden">
+                <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-[#176B45]" />
+                    <h3 className="text-sm font-bold text-[#0B2B20]">Recent Tobacco Sales</h3>
+                  </div>
+                  <Link href="/sales" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
                     View All <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-[#F8F7F0] text-xs text-[#7A857D] uppercase">
+                    <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-4 py-2.5 font-semibold">Customer</th>
-                        <th className="text-left px-4 py-2.5 font-semibold">Batch</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Qty Sold</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Revenue</th>
-                        <th className="text-center px-4 py-2.5 font-semibold">Status</th>
+                        <th className="text-left px-5 py-3 font-semibold">Customer</th>
+                        <th className="text-left px-5 py-3 font-semibold">Batch</th>
+                        <th className="text-right px-5 py-3 font-semibold">Qty Sold</th>
+                        <th className="text-right px-5 py-3 font-semibold">Revenue</th>
+                        <th className="text-center px-5 py-3 font-semibold">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E5E9E2]">
+                    <tbody className="divide-y divide-[#EAECE6]">
                       {recent.recentSales.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-center py-6 text-xs text-[#7A857D]">No sales recorded yet.</td>
+                          <td colSpan={5} className="text-center py-7 text-xs text-[#6A7870]">No sales recorded yet.</td>
                         </tr>
                       ) : (
                         recent.recentSales.map((s: any) => (
-                          <tr key={s.id} className="hover:bg-[#F8F7F0]/50">
-                            <td className="px-4 py-3 font-medium text-[#202B24]">{s.customerName}</td>
-                            <td className="px-4 py-3 text-xs font-mono text-[#245C3A]">{s.batchNumber}</td>
-                            <td className="px-4 py-3 text-right">{formatNumber(s.quantitySold)} {s.quantityUnit}</td>
-                            <td className="px-4 py-3 text-right font-semibold text-[#245C3A]">{formatCurrency(s.totalSaleAmount)}</td>
-                            <td className="px-4 py-3 text-center"><PaymentStatusBadge status={s.paymentStatus} /></td>
+                          <tr key={s.id} className="hover:bg-[#F7F5EE]/75 transition-colors">
+                            <td className="px-5 py-3.5 font-medium text-[#0B2B20]">{s.customerName}</td>
+                            <td className="px-5 py-3.5 text-xs font-mono text-[#176B45]">{s.batchNumber}</td>
+                            <td className="px-5 py-3.5 text-right tabular-nums">{formatNumber(s.quantitySold)} {s.quantityUnit}</td>
+                            <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-[#176B45]">{formatCurrency(s.totalSaleAmount)}</td>
+                            <td className="px-5 py-3.5 text-center"><PaymentStatusBadge status={s.paymentStatus} /></td>
                           </tr>
                         ))
                       )}
@@ -439,35 +547,38 @@ export default function DashboardPage() {
               </Card>
 
               {/* Inventory Overview */}
-              <Card className="overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#E5E9E2] flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#202B24]">Active Inventory Batches</h3>
-                  <Link href="/inventory" className="text-xs font-semibold text-[#245C3A] flex items-center gap-1 hover:underline">
+              <Card glass className="overflow-hidden">
+                <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Warehouse className="w-4 h-4 text-[#176B45]" />
+                    <h3 className="text-sm font-bold text-[#0B2B20]">Active Inventory Batches</h3>
+                  </div>
+                  <Link href="/inventory" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
                     Manage Stock <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-[#F8F7F0] text-xs text-[#7A857D] uppercase">
+                    <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-4 py-2.5 font-semibold">Batch #</th>
-                        <th className="text-left px-4 py-2.5 font-semibold">Farmer</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Available</th>
-                        <th className="text-left px-4 py-2.5 font-semibold">Stage</th>
+                        <th className="text-left px-5 py-3 font-semibold">Batch #</th>
+                        <th className="text-left px-5 py-3 font-semibold">Farmer</th>
+                        <th className="text-right px-5 py-3 font-semibold">Available</th>
+                        <th className="text-left px-5 py-3 font-semibold">Stage</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E5E9E2]">
+                    <tbody className="divide-y divide-[#EAECE6]">
                       {recent.recentBatches.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="text-center py-6 text-xs text-[#7A857D]">No warehouse batches found.</td>
+                          <td colSpan={4} className="text-center py-7 text-xs text-[#6A7870]">No warehouse batches found.</td>
                         </tr>
                       ) : (
                         recent.recentBatches.map((b: any) => (
-                          <tr key={b.id} className="hover:bg-[#F8F7F0]/50">
-                            <td className="px-4 py-3 font-mono text-xs font-bold text-[#245C3A]">{b.batchNumber}</td>
-                            <td className="px-4 py-3 text-[#202B24]">{b.farmerName}</td>
-                            <td className="px-4 py-3 text-right font-semibold">{formatNumber(b.currentQuantity)} / {formatNumber(b.initialQuantity)} {b.quantityUnit}</td>
-                            <td className="px-4 py-3"><Badge variant="green">{b.processingStatus}</Badge></td>
+                          <tr key={b.id} className="hover:bg-[#F7F5EE]/75 transition-colors">
+                            <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#176B45]">{b.batchNumber}</td>
+                            <td className="px-5 py-3.5 text-[#0B2B20]">{b.farmerName}</td>
+                            <td className="px-5 py-3.5 text-right font-semibold tabular-nums">{formatNumber(b.currentQuantity)} / {formatNumber(b.initialQuantity)} {b.quantityUnit}</td>
+                            <td className="px-5 py-3.5"><Badge variant="green">{b.processingStatus}</Badge></td>
                           </tr>
                         ))
                       )}
@@ -477,33 +588,36 @@ export default function DashboardPage() {
               </Card>
 
               {/* Outstanding Worker Advances & Pending Salaries */}
-              <Card className="overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#E5E9E2] flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#202B24]">Outstanding Worker Advances</h3>
-                  <Link href="/advances" className="text-xs font-semibold text-[#245C3A] flex items-center gap-1 hover:underline">
+              <Card glass className="overflow-hidden">
+                <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-[#C5A46D]" />
+                    <h3 className="text-sm font-bold text-[#0B2B20]">Outstanding Worker Advances</h3>
+                  </div>
+                  <Link href="/advances" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
                     View Ledger <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-[#F8F7F0] text-xs text-[#7A857D] uppercase">
+                    <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-4 py-2.5 font-semibold">Worker</th>
-                        <th className="text-left px-4 py-2.5 font-semibold">Category</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Advance Balance</th>
+                        <th className="text-left px-5 py-3 font-semibold">Worker</th>
+                        <th className="text-left px-5 py-3 font-semibold">Category</th>
+                        <th className="text-right px-5 py-3 font-semibold">Advance Balance</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E5E9E2]">
+                    <tbody className="divide-y divide-[#EAECE6]">
                       {recent.topOutstandingAdvances.length === 0 ? (
                         <tr>
-                          <td colSpan={3} className="text-center py-6 text-xs text-[#7A857D]">All worker advances are settled.</td>
+                          <td colSpan={3} className="text-center py-7 text-xs text-[#6A7870]">All worker advances are settled.</td>
                         </tr>
                       ) : (
                         recent.topOutstandingAdvances.map((w: any) => (
-                          <tr key={w.id} className="hover:bg-[#F8F7F0]/50">
-                            <td className="px-4 py-3 font-medium text-[#202B24]">{w.name}</td>
-                            <td className="px-4 py-3"><Badge variant="gold">{w.workerType}</Badge></td>
-                            <td className="px-4 py-3 text-right font-bold text-red-700">{formatCurrency(w.outstandingAdvance)}</td>
+                          <tr key={w.id} className="hover:bg-[#F7F5EE]/75 transition-colors">
+                            <td className="px-5 py-3.5 font-medium text-[#0B2B20]">{w.name}</td>
+                            <td className="px-5 py-3.5"><Badge variant="gold">{w.workerType}</Badge></td>
+                            <td className="px-5 py-3.5 text-right font-bold tabular-nums text-red-700">{formatCurrency(w.outstandingAdvance)}</td>
                           </tr>
                         ))
                       )}
@@ -511,7 +625,7 @@ export default function DashboardPage() {
                   </table>
                 </div>
               </Card>
-            </div>
+            </motion.div>
           )}
         </div>
       )}
