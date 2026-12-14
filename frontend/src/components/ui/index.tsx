@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
-import { X, AlertCircle, CheckCircle2, Loader2, Inbox, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, AlertCircle, CheckCircle2, Loader2, Inbox, ChevronLeft, ChevronRight, Leaf } from 'lucide-react';
 
 // ==========================================
 // BUTTON
@@ -234,26 +235,33 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   error?: string;
   helperText?: string;
+  leftIcon?: React.ComponentType<{ className?: string }>;
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, helperText, className, ...props }, ref) => {
+  ({ label, error, helperText, leftIcon: LeftIcon, className, ...props }, ref) => {
     return (
-      <div className="w-full">
+      <div className="w-full group/field transition-transform duration-200 focus-within:-translate-y-0.5">
         {label && (
-          <label className="block text-xs font-semibold text-[#26342D] mb-1.5 tracking-wide">
+          <label className="block text-xs font-semibold text-[#26342D] group-focus-within/field:text-[#176B45] mb-1.5 tracking-wide transition-colors">
             {label} {props.required && <span className="text-red-500">*</span>}
           </label>
         )}
-        <input
-          ref={ref}
-          className={cn(
-            'w-full px-3.5 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/75 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_0_0_4px_rgba(197,164,109,0.1)] transition-all duration-200 disabled:bg-[#F7F5EE] disabled:text-[#7A857D]',
-            error && 'border-red-400 focus:border-red-500 focus:ring-red-200',
-            className
+        <div className="relative">
+          {LeftIcon && (
+            <LeftIcon className="w-4 h-4 text-[#7A857D] group-focus-within/field:text-[#176B45] transition-colors duration-200 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           )}
-          {...props}
-        />
+          <input
+            ref={ref}
+            className={cn(
+              'w-full py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/75 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_8px_20px_-8px_rgba(197,164,109,0.45)] transition-all duration-200 disabled:bg-[#F7F5EE] disabled:text-[#7A857D]',
+              LeftIcon ? 'pl-10 pr-3.5' : 'px-3.5',
+              error && 'border-red-400 focus:border-red-500 focus:ring-red-200',
+              className
+            )}
+            {...props}
+          />
+        </div>
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
         {helperText && !error && (
           <p className="mt-1 text-xs text-[#6A7870]">{helperText}</p>
@@ -306,27 +314,34 @@ Select.displayName = 'Select';
 interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
   error?: string;
+  leftIcon?: React.ComponentType<{ className?: string }>;
 }
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ label, error, className, ...props }, ref) => {
+  ({ label, error, leftIcon: LeftIcon, className, ...props }, ref) => {
     return (
-      <div className="w-full">
+      <div className="w-full group/field transition-transform duration-200 focus-within:-translate-y-0.5">
         {label && (
-          <label className="block text-xs font-semibold text-[#26342D] mb-1.5 tracking-wide">
+          <label className="block text-xs font-semibold text-[#26342D] group-focus-within/field:text-[#176B45] mb-1.5 tracking-wide transition-colors">
             {label} {props.required && <span className="text-red-500">*</span>}
           </label>
         )}
-        <textarea
-          ref={ref}
-          rows={3}
-          className={cn(
-            'w-full px-3.5 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/75 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_0_0_4px_rgba(197,164,109,0.1)] transition-all duration-200',
-            error && 'border-red-400',
-            className
+        <div className="relative">
+          {LeftIcon && (
+            <LeftIcon className="w-4 h-4 text-[#7A857D] group-focus-within/field:text-[#176B45] transition-colors duration-200 absolute left-3.5 top-3 pointer-events-none" />
           )}
-          {...props}
-        />
+          <textarea
+            ref={ref}
+            rows={3}
+            className={cn(
+              'w-full py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/75 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_8px_20px_-8px_rgba(197,164,109,0.45)] transition-all duration-200 resize-y',
+              LeftIcon ? 'pl-10 pr-3.5' : 'px-3.5',
+              error && 'border-red-400',
+              className
+            )}
+            {...props}
+          />
+        </div>
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
       </div>
     );
@@ -385,6 +400,8 @@ export function Modal({
   subtitle,
   children,
   size = 'md',
+  variant = 'luxury3d',
+  headerIcon,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -392,17 +409,44 @@ export function Modal({
   subtitle?: string;
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
+  variant?: 'default' | 'luxury3d';
+  headerIcon?: React.ReactNode;
 }) {
   const prefersReduced = useReducedMotion();
+  const isLuxury3D = variant === 'luxury3d';
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  // Lock body scroll & enable Escape key dismissal while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, onClose]);
 
   const sizes = {
-    sm: 'max-w-md',
-    md: 'max-w-xl',
-    lg: 'max-w-3xl',
-    xl: 'max-w-5xl',
+    sm: 'max-w-[94vw] sm:max-w-md',
+    md: 'max-w-[94vw] sm:max-w-xl',
+    lg: 'max-w-[94vw] sm:max-w-3xl',
+    xl: 'max-w-[94vw] lg:max-w-5xl',
   };
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
@@ -410,44 +454,139 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: prefersReduced ? 0 : 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B2B20]/50 backdrop-blur-[4px] overflow-y-auto no-print"
+          transition={{ duration: prefersReduced ? 0 : 0.22 }}
+          style={{ perspective: 1200 }}
+          className={cn(
+            'fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 overflow-y-auto no-print',
+            isLuxury3D
+              ? 'bg-[#0B2B20]/60 backdrop-blur-[6px]'
+              : 'bg-[#0B2B20]/52 backdrop-blur-[4px]'
+          )}
         >
-          <motion.div
-            key="jv-modal-panel"
-            initial={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 12 }}
-            animate={prefersReduced ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ duration: prefersReduced ? 0.1 : 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className={cn(
-              'w-full bg-white rounded-2xl border border-[#DFDCD0] shadow-[0_28px_70px_-15px_rgba(11,43,32,0.38)] overflow-hidden my-auto',
-              sizes[size]
-            )}
-          >
-            {/* Refined Champagne-Gold luxury top hairline */}
-            <div className="h-1 w-full bg-gradient-to-r from-[#0B2B20] via-[#C5A46D] to-[#176B45]" />
+          <div className={cn('relative w-full my-auto', sizes[size])}>
+            {/* Ambient subtle gold-emerald aura behind modal */}
+            <div
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute -inset-2 rounded-[28px] blur-2xl',
+                isLuxury3D
+                  ? 'bg-gradient-to-tr from-[#C5A46D]/25 via-[#176B45]/20 to-white/10'
+                  : 'bg-[#176B45]/15'
+              )}
+            />
 
-            <div className="flex items-start justify-between px-6 py-4 border-b border-[#E8E5DA] bg-[#F7F5EE]/90">
-              <div>
-                <h3 className="text-lg font-bold text-[#0B2B20] tracking-tight">{title}</h3>
-                {subtitle && <p className="text-xs text-[#6A7870] mt-0.5">{subtitle}</p>}
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-xl text-[#6A7870] hover:text-[#176B45] hover:bg-[#E8EFE9] hover:rotate-90 transition-all duration-200"
-                aria-label="Close modal"
+            <motion.div
+              key="jv-modal-panel"
+              role="dialog"
+              aria-modal="true"
+              initial={
+                prefersReduced
+                  ? { opacity: 0 }
+                  : isLuxury3D
+                  ? { opacity: 0, scale: 0.88, y: 24, rotateX: 5 }
+                  : { opacity: 0, scale: 0.94, y: 14, rotateX: 2.5 }
+              }
+              animate={
+                prefersReduced
+                  ? { opacity: 1 }
+                  : { opacity: 1, scale: 1, y: 0, rotateX: 0 }
+              }
+              exit={
+                prefersReduced
+                  ? { opacity: 0 }
+                  : isLuxury3D
+                  ? { opacity: 0, scale: 0.92, y: 14, rotateX: -3 }
+                  : { opacity: 0, scale: 0.95, y: 10 }
+              }
+              transition={
+                prefersReduced
+                  ? { duration: 0.1 }
+                  : { type: 'spring', stiffness: 280, damping: 26, mass: 0.9 }
+              }
+              style={{ transformStyle: 'preserve-3d' }}
+              className={cn(
+                'relative w-full max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl',
+                isLuxury3D
+                  ? 'bg-gradient-to-b from-white via-[#FAF9F5] to-[#F7F5EE] border border-[#C5A46D]/45 shadow-[0_32px_80px_-18px_rgba(6,29,21,0.55),0_0_0_1px_rgba(255,255,255,0.4)]'
+                  : 'bg-white border border-[#DFDCD0] shadow-[0_28px_70px_-15px_rgba(11,43,32,0.42)]'
+              )}
+            >
+              {/* Refined Champagne-Gold luxury top hairline */}
+              <div className="h-1 w-full shrink-0 bg-gradient-to-r from-[#0B2B20] via-[#C5A46D] to-[#176B45]" />
+
+              {isLuxury3D ? (
+                <div className="relative shrink-0 overflow-hidden px-5 py-4 sm:px-6 sm:py-5 bg-gradient-to-r from-[#0B2B20] via-[#0F392A] to-[#0B2B20] border-b-2 border-[#C5A46D]/70">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-8 right-10 w-44 h-24 rounded-full bg-[#C5A46D]/15 blur-2xl"
+                  />
+                  <div className="relative z-10 flex items-start justify-between gap-4">
+                    <motion.div
+                      initial={prefersReduced ? false : { opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.28, delay: 0.06 }}
+                      className="flex items-start gap-3 min-w-0"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-white/10 border border-[#C5A46D]/45 text-[#C5A46D] flex items-center justify-center shrink-0 shadow-sm">
+                        {headerIcon || <Leaf className="w-5 h-5" />}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight truncate">
+                          {title}
+                        </h3>
+                        {subtitle && (
+                          <p className="text-xs text-[#E8EFE9]/80 mt-0.5 line-clamp-2">{subtitle}</p>
+                        )}
+                      </div>
+                    </motion.div>
+
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="p-2 rounded-xl text-[#E8EFE9]/75 hover:text-[#C5A46D] hover:bg-white/10 hover:rotate-90 transition-all duration-200 shrink-0"
+                      aria-label="Close modal"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="shrink-0 flex items-start justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E8E5DA] bg-[#F7F5EE]/95">
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold text-[#0B2B20] tracking-tight truncate">
+                      {title}
+                    </h3>
+                    {subtitle && (
+                      <p className="text-xs text-[#6A7870] mt-0.5 line-clamp-2">{subtitle}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="p-1.5 rounded-xl text-[#6A7870] hover:text-[#176B45] hover:bg-[#E8EFE9] hover:rotate-90 transition-all duration-200 shrink-0"
+                    aria-label="Close modal"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              )}
+
+              <div
+                className={cn(
+                  'flex-1 min-h-0 overflow-y-auto p-5 sm:p-6',
+                  isLuxury3D
+                    ? 'bg-gradient-to-b from-[#FAF9F5]/85 via-white to-[#F7F5EE]/90'
+                    : 'bg-gradient-to-b from-white to-[#FAF9F5]/60'
+                )}
               >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-6 max-h-[80vh] overflow-y-auto bg-gradient-to-b from-white to-[#FAF9F5]/60">
-              {children}
-            </div>
-          </motion.div>
+                {children}
+              </div>
+            </motion.div>
+          </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
 

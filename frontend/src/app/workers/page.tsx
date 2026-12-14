@@ -978,24 +978,26 @@ export default function WorkersPage() {
             : ''
         }
         size="xl"
+        variant="luxury3d"
+        headerIcon={<Users className="w-5 h-5" />}
       >
         {viewLoading && !viewing?.name ? (
           <LoadingState message="Loading selected worker records..." />
         ) : viewing ? (
           <div className="space-y-5">
             {/* Worker Profile Header & Quick Actions */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 text-xs flex-1">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 rounded-xl bg-[#F7F5EE] border border-[#E4E7DF]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 text-xs flex-1">
                 <div>
-                  <span className="text-[#7A857D] block">Phone</span>
-                  <span className="font-semibold text-[#202B24] inline-flex items-center gap-1 mt-0.5">
-                    <Phone className="w-3 h-3 text-[#7A857D]" />
+                  <span className="text-[#6A7870] block">Phone</span>
+                  <span className="font-semibold text-[#0B2B20] inline-flex items-center gap-1 mt-0.5">
+                    <Phone className="w-3 h-3 text-[#C5A46D]" />
                     {viewing.phone || '-'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#7A857D] block">Category &amp; Status</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="text-[#6A7870] block">Category &amp; Status</span>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                     <Badge variant={viewing.workerType === 'MALE' ? 'green' : 'gold'}>
                       {viewing.workerType}
                     </Badge>
@@ -1005,14 +1007,14 @@ export default function WorkersPage() {
                   </div>
                 </div>
                 <div>
-                  <span className="text-[#7A857D] block">Outstanding Advance</span>
-                  <span className="font-bold text-red-700 text-sm block mt-0.5">
+                  <span className="text-[#6A7870] block">Outstanding Advance</span>
+                  <span className="font-bold text-red-700 text-sm block mt-0.5 tabular-nums">
                     {formatCurrency(viewing.outstandingAdvance || 0)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#7A857D] block">Joining Date</span>
-                  <span className="font-semibold text-[#202B24] block mt-0.5">
+                  <span className="text-[#6A7870] block">Joining Date</span>
+                  <span className="font-semibold text-[#0B2B20] block mt-0.5">
                     {formatDate(viewing.joiningDate)}
                   </span>
                 </div>
@@ -1039,14 +1041,14 @@ export default function WorkersPage() {
             </div>
 
             {/* Modal Tabs */}
-            <div className="flex items-center gap-2 border-b border-[#E5E9E2]">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#E4E7DF]">
               <button
                 type="button"
                 onClick={() => setDetailTab('workLogs')}
                 className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
                   detailTab === 'workLogs'
-                    ? 'border-[#245C3A] text-[#245C3A]'
-                    : 'border-transparent text-[#7A857D] hover:text-[#202B24]'
+                    ? 'border-[#176B45] text-[#176B45]'
+                    : 'border-transparent text-[#6A7870] hover:text-[#0B2B20]'
                 }`}
               >
                 Work Logs ({viewing.workLogs?.length || 0})
@@ -1056,8 +1058,8 @@ export default function WorkersPage() {
                 onClick={() => setDetailTab('additionalInfo')}
                 className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
                   detailTab === 'additionalInfo'
-                    ? 'border-[#245C3A] text-[#245C3A]'
-                    : 'border-transparent text-[#7A857D] hover:text-[#202B24]'
+                    ? 'border-[#176B45] text-[#176B45]'
+                    : 'border-transparent text-[#6A7870] hover:text-[#0B2B20]'
                 }`}
               >
                 Additional Info
@@ -1068,7 +1070,7 @@ export default function WorkersPage() {
             {detailTab === 'workLogs' && (
               <div className="space-y-4">
                 {/* Date Range Filter inside Modal */}
-                <div className="flex flex-wrap items-end justify-between gap-3 bg-[#F8F7F0]/70 p-3 rounded-xl border border-[#E5E9E2]">
+                <div className="flex flex-wrap items-end justify-between gap-3 bg-[#F7F5EE]/80 p-3 rounded-xl border border-[#E4E7DF]">
                   <div className="flex flex-wrap gap-1.5">
                     {DATE_PRESETS.map((p) => (
                       <button
@@ -1082,8 +1084,8 @@ export default function WorkersPage() {
                         }}
                         className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                           detailPreset === p.value
-                            ? 'bg-[#245C3A] text-white border-[#173F2A]'
-                            : 'bg-white text-[#7A857D] border-[#E5E9E2] hover:text-[#202B24]'
+                            ? 'bg-[#176B45] text-white border-[#0B2B20]'
+                            : 'bg-white text-[#6A7870] border-[#E4E7DF] hover:text-[#0B2B20]'
                         }`}
                       >
                         {p.label}

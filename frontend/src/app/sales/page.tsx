@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -32,6 +33,11 @@ import {
   RotateCcw,
   Wallet,
   X,
+  User,
+  Phone,
+  Calendar,
+  FileText,
+  Sparkles,
 } from 'lucide-react';
 
 const SALES_PAGE_SIZE = 10;
@@ -57,6 +63,7 @@ const formatMethodLabel = (method?: string) => {
 };
 
 export default function SalesPage() {
+  const prefersReduced = useReducedMotion();
   const [sales, setSales] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -349,275 +356,321 @@ export default function SalesPage() {
     currentPage * SALES_PAGE_SIZE
   );
 
+  const sectionAnim = (delay = 0) =>
+    prefersReduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 10 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.32, delay, ease: [0.22, 1, 0.36, 1] },
+        };
+
   return (
-    <AppLayout pageTitle="Sales & Invoicing">
-      <PageHeader
-        title="Muttai Tobacco Sales & Invoicing"
-        description="Weigh each muttai individually at the buyer's agreed per-KG rate, track payments, and generate printable invoices."
-        actions={
-          <Button onClick={openCreateModal}>
-            <Plus className="w-4 h-4" />
-            Create Sale Invoice
-          </Button>
-        }
-      />
+    <AppLayout pageTitle="Sales & Invoicing" backdrop="luxury-ivory">
+      <motion.div {...sectionAnim(0)}>
+        <PageHeader
+          title="Muttai Tobacco Sales & Invoicing"
+          description="Weigh each muttai individually at the buyer's agreed per-KG rate, track payments, and generate printable invoices."
+          actions={
+            <Button
+              onClick={openCreateModal}
+              className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-4 py-2.5"
+            >
+              <Plus className="w-4 h-4 text-[#F6E6C6]" />
+              Create Sale Invoice
+            </Button>
+          }
+        />
+      </motion.div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />}
 
       {/* 6 Sales Dashboard Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
+      <motion.div {...sectionAnim(0.05)} className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
         <StatCard
           title="Sales Invoices"
           value={totalInvoices}
+          numericValue={totalInvoices}
+          formatter={(v) => formatNumber(Math.round(v))}
           icon={TrendingUp}
           accent="dark"
         />
         <StatCard
           title="Total Muttai Sold"
           value={formatNumber(totalMuttaiSold)}
+          numericValue={totalMuttaiSold}
+          formatter={(v) => formatNumber(Math.round(v))}
           icon={Package}
           accent="green"
         />
         <StatCard
           title="Total KG Sold"
           value={`${formatNumber(totalKgSold)} Kg`}
+          numericValue={totalKgSold}
+          formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
           icon={Scale}
           accent="gold"
         />
         <StatCard
           title="Total Sales Revenue"
           value={formatCurrency(totalSalesRevenue)}
+          numericValue={totalSalesRevenue}
+          formatter={formatCurrency}
           icon={IndianRupee}
           accent="dark"
         />
         <StatCard
           title="Amount Received"
           value={formatCurrency(totalAmountReceived)}
+          numericValue={totalAmountReceived}
+          formatter={formatCurrency}
           icon={Wallet}
           accent="green"
         />
         <StatCard
           title="Pending Receivables"
           value={formatCurrency(totalReceivables)}
+          numericValue={totalReceivables}
+          formatter={formatCurrency}
           icon={IndianRupee}
           accent="red"
         />
-      </div>
+      </motion.div>
 
       {/* Filters */}
-      <Card className="p-4 mb-6">
-        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#7A857D] absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <motion.div {...sectionAnim(0.1)}>
+        <Card className="p-4 sm:p-5 mb-6 border-[#E4E7DF] shadow-[0_6px_22px_-8px_rgba(11,43,32,0.08)]">
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+            <div className="relative flex-1 group">
+              <Search className="w-4 h-4 text-[#6A7870] group-focus-within:text-[#176B45] transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setPage(1);
+                    fetchData();
+                  }
+                }}
+                placeholder="Search buyer / customer name..."
+                className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/80 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
+              />
+            </div>
+
+            <select
+              aria-label="Filter Payment Status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-medium focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200 cursor-pointer"
+            >
+              <option value="">All Payment Status</option>
+              <option value="PAID">Paid</option>
+              <option value="PARTIAL">Partially Paid</option>
+              <option value="PENDING">Pending</option>
+            </select>
+
             <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  setPage(1);
-                  fetchData();
-                }
-              }}
-              placeholder="Search buyer / customer name..."
-              className="w-full pl-10 pr-4 py-2 text-sm border border-[#E5E9E2] rounded-lg focus:outline-none focus:border-[#245C3A]"
+              type="date"
+              aria-label="Start Date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
             />
-          </div>
+            <input
+              type="date"
+              aria-label="End Date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
+            />
 
-          <select
-            aria-label="Filter Payment Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3.5 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          >
-            <option value="">All Payment Status</option>
-            <option value="PAID">Paid</option>
-            <option value="PARTIAL">Partially Paid</option>
-            <option value="PENDING">Pending</option>
-          </select>
-
-          <input
-            type="date"
-            aria-label="Start Date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          />
-          <input
-            type="date"
-            aria-label="End Date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          />
-
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setPage(1);
-              fetchData();
-            }}
-          >
-            Filter
-          </Button>
-
-          {(search || statusFilter || startDate || endDate) && (
-            <Button variant="ghost" onClick={handleResetFilters} title="Reset Filters">
-              <RotateCcw className="w-4 h-4" />
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPage(1);
+                fetchData();
+              }}
+              className="px-5 py-2.5 font-semibold border-[#DFDCD0] hover:border-[#176B45]/40 hover:bg-[#E8EFE9]/60 hover:text-[#0B2B20]"
+            >
+              Filter
             </Button>
-          )}
-        </div>
-      </Card>
+
+            {(search || statusFilter || startDate || endDate) && (
+              <Button variant="ghost" onClick={handleResetFilters} title="Reset Filters">
+                <RotateCcw className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
+        </Card>
+      </motion.div>
 
       {/* Sales Invoices Table */}
-      <Card className="overflow-hidden">
-        {loading ? (
-          <LoadingState message="Loading muttai sales invoices..." />
-        ) : sales.length === 0 ? (
-          <EmptyState
-            title="No sales invoices yet"
-            description="Click Create Sale Invoice to weigh muttai bundles, set the agreed per-KG rate, and finalize the sale."
-            action={
-              <Button onClick={openCreateModal}>
-                <Plus className="w-4 h-4" /> Create Sale Invoice
-              </Button>
-            }
-          />
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
-                  <tr>
-                    <th className="text-left px-4 py-3.5 font-semibold">Invoice #</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Date</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Buyer</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Muttai</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Total Weight</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Rate / KG</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Total Amount</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Received / Due</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Status</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody
-                  key={`sales-page-${currentPage}`}
-                  className={`divide-y divide-[#E5E9E2] ${
-                    pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
-                  }`}
+      <motion.div {...sectionAnim(0.15)}>
+        <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] bg-white shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
+          {loading ? (
+            <LoadingState message="Loading muttai sales invoices..." />
+          ) : sales.length === 0 ? (
+            <EmptyState
+              title="No sales invoices yet"
+              description="Click Create Sale Invoice to weigh muttai bundles, set the agreed per-KG rate, and finalize the sale."
+              action={
+                <Button
+                  onClick={openCreateModal}
+                  className="bg-gradient-to-r from-[#176B45] to-[#0B2B20]"
                 >
-                  {paginatedSales.map((s, idx) => {
-                    const mCount = Number(s.muttaiCount) || s.muttaiItems?.length || 0;
-                    return (
-                      <tr
-                        key={s.id}
-                        style={{ '--row-delay': `${idx * 22}ms` } as React.CSSProperties}
-                        className="jv-stagger-row hover:bg-[#F8F7F0]/60 transition-colors"
-                      >
-                        <td className="px-4 py-3.5">
-                          <button
-                            type="button"
-                            onClick={() => setInvoice(s)}
-                            className="font-mono text-xs font-bold text-[#245C3A] hover:underline"
-                          >
-                            {s.invoiceNumber}
-                          </button>
-                        </td>
-                        <td className="px-4 py-3.5 text-[#7A857D] whitespace-nowrap">
-                          {formatDate(s.saleDate)}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <p className="font-semibold text-[#202B24]">{s.customerName}</p>
-                          <p className="text-xs text-[#7A857D]">
-                            {formatMethodLabel(s.paymentMethod)}
-                            {s.customerPhone ? ` • ${s.customerPhone}` : ''}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5 text-center font-semibold text-[#202B24]">
-                          {mCount > 0 ? `${mCount} muttai` : '-'}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-medium">
-                          {formatNumber(s.quantitySold)} {s.quantityUnit || 'Kg'}
-                        </td>
-                        <td className="px-4 py-3.5 text-right text-[#7A857D]">
-                          {formatCurrency(s.ratePerUnit)}/Kg
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-bold text-[#173F2A]">
-                          {formatCurrency(s.totalSaleAmount)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <p className="text-xs font-semibold text-emerald-700">
-                            Rcvd: {formatCurrency(s.amountPaid)}
-                          </p>
-                          {Number(s.balanceDue) > 0 && (
-                            <p className="text-xs font-bold text-red-700">
-                              Due: {formatCurrency(s.balanceDue)}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-center">
-                          <PaymentStatusBadge status={s.paymentStatus} />
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center justify-center gap-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setInvoice(s)}
-                              title="View & Print Invoice"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              View Invoice
-                            </Button>
-                            {Number(s.balanceDue) > 0 && (
-                              <Button
-                                size="sm"
-                                variant="gold"
-                                onClick={() => openRecordPaymentModal(s)}
-                                title="Record Customer Payment"
-                              >
-                                Pay
-                              </Button>
-                            )}
+                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> Create Sale Invoice
+                </Button>
+              }
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm border-collapse">
+                  <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
+                    <tr>
+                      <th className="text-left px-4 py-4 font-semibold">Invoice #</th>
+                      <th className="text-left px-4 py-4 font-semibold">Date</th>
+                      <th className="text-left px-4 py-4 font-semibold">Buyer</th>
+                      <th className="text-center px-4 py-4 font-semibold">Muttai</th>
+                      <th className="text-right px-4 py-4 font-semibold">Total Weight</th>
+                      <th className="text-right px-4 py-4 font-semibold">Rate / KG</th>
+                      <th className="text-right px-4 py-4 font-semibold">Total Amount</th>
+                      <th className="text-right px-4 py-4 font-semibold">Received / Due</th>
+                      <th className="text-center px-4 py-4 font-semibold">Status</th>
+                      <th className="text-center px-4 py-4 font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    key={`sales-page-${currentPage}`}
+                    className={`divide-y divide-[#EAECE6] bg-white ${
+                      pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
+                    }`}
+                  >
+                    {paginatedSales.map((s, idx) => {
+                      const mCount = Number(s.muttaiCount) || s.muttaiItems?.length || 0;
+                      return (
+                        <tr
+                          key={s.id}
+                          style={{ '--row-delay': `${idx * 22}ms` } as React.CSSProperties}
+                          className="jv-stagger-row bg-white even:bg-[#F7F5EE]/55 hover:bg-[#E8EFE9]/60 hover:shadow-[inset_3px_0_0_0_#C5A46D,0_2px_10px_rgba(11,43,32,0.05)] transition-all duration-200 group"
+                        >
+                          <td className="px-4 py-4">
                             <button
                               type="button"
-                              onClick={() => handleDelete(s)}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition-colors"
-                              title="Cancel & Restore Stock"
+                              onClick={() => setInvoice(s)}
+                              className="font-mono text-xs font-bold text-[#176B45] hover:text-[#0B2B20] hover:underline"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              {s.invoiceNumber}
                             </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <TablePagination
-              currentPage={currentPage}
-              totalItems={sales.length}
-              pageSize={SALES_PAGE_SIZE}
-              itemLabel="invoices"
-              onPageChange={(nextPage, direction) => {
-                setPageDirection(direction);
-                setPage(nextPage);
-              }}
-            />
-          </>
-        )}
-      </Card>
+                          </td>
+                          <td className="px-4 py-4 text-[#6A7870] whitespace-nowrap">
+                            {formatDate(s.saleDate)}
+                          </td>
+                          <td className="px-4 py-4">
+                            <p className="font-bold text-[#0B2B20] group-hover:text-[#176B45] transition-colors">
+                              {s.customerName}
+                            </p>
+                            <p className="text-xs text-[#6A7870] mt-0.5">
+                              {formatMethodLabel(s.paymentMethod)}
+                              {s.customerPhone ? ` • ${s.customerPhone}` : ''}
+                            </p>
+                          </td>
+                          <td className="px-4 py-4 text-center font-semibold text-[#26342D] tabular-nums">
+                            {mCount > 0 ? (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs bg-[#F7F5EE] text-[#0B2B20] border border-[#E4E7DF]">
+                                {mCount} muttai
+                              </span>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                          <td className="px-4 py-4 text-right font-semibold tabular-nums text-[#26342D]">
+                            {formatNumber(s.quantitySold)} {s.quantityUnit || 'Kg'}
+                          </td>
+                          <td className="px-4 py-4 text-right text-[#6A7870] tabular-nums">
+                            {formatCurrency(s.ratePerUnit)}/Kg
+                          </td>
+                          <td className="px-4 py-4 text-right font-bold tabular-nums text-[#0B2B20]">
+                            {formatCurrency(s.totalSaleAmount)}
+                          </td>
+                          <td className="px-4 py-4 text-right tabular-nums">
+                            <p className="text-xs font-semibold text-[#176B45]">
+                              Rcvd: {formatCurrency(s.amountPaid)}
+                            </p>
+                            {Number(s.balanceDue) > 0 && (
+                              <p className="text-xs font-bold text-red-700 mt-0.5">
+                                Due: {formatCurrency(s.balanceDue)}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-4 text-center">
+                            <PaymentStatusBadge status={s.paymentStatus} />
+                          </td>
+                          <td className="px-4 py-4">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setInvoice(s)}
+                                title="View & Print Invoice"
+                                className="hover:scale-[1.02] hover:-translate-y-0.5"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View Invoice
+                              </Button>
+                              {Number(s.balanceDue) > 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="gold"
+                                  onClick={() => openRecordPaymentModal(s)}
+                                  title="Record Customer Payment"
+                                  className="hover:scale-[1.02] hover:-translate-y-0.5"
+                                >
+                                  Pay
+                                </Button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(s)}
+                                className="p-2 rounded-xl bg-red-50 text-red-600 border border-red-200/80 hover:bg-red-600 hover:text-white hover:scale-105 hover:-translate-y-0.5 transition-all duration-200"
+                                title="Cancel & Restore Stock"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                currentPage={currentPage}
+                totalItems={sales.length}
+                pageSize={SALES_PAGE_SIZE}
+                itemLabel="invoices"
+                onPageChange={(nextPage, direction) => {
+                  setPageDirection(direction);
+                  setPage(nextPage);
+                }}
+              />
+            </>
+          )}
+        </Card>
+      </motion.div>
 
-      {/* CREATE MUTTAI SALE INVOICE MODAL */}
+      {/* CREATE MUTTAI SALE INVOICE 3D LUXURY MODAL */}
       <Modal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
         title="Create Muttai Sale Invoice"
         subtitle="Enter buyer details, agreed price per KG, and individual muttai weights."
         size="xl"
+        variant="luxury3d"
+        headerIcon={<Package className="w-5 h-5" />}
       >
         <form onSubmit={handleCreate} className="space-y-5">
           {formError && (
@@ -625,9 +678,15 @@ export default function SalesPage() {
           )}
 
           {/* Buyer & Rate Details (No Batch Selection Needed) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <motion.div
+            initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, delay: prefersReduced ? 0 : 0.04 }}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+          >
             <Input
               label="Buyer / Customer Name"
+              leftIcon={User}
               required
               value={form.customerName}
               onChange={(e) => setForm({ ...form, customerName: e.target.value })}
@@ -635,12 +694,14 @@ export default function SalesPage() {
             />
             <Input
               label="Buyer Phone Number (Optional)"
+              leftIcon={Phone}
               value={form.customerPhone}
               onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
               placeholder="+91 ..."
             />
             <Input
               label="Sale Date"
+              leftIcon={Calendar}
               type="date"
               required
               value={form.saleDate}
@@ -648,6 +709,7 @@ export default function SalesPage() {
             />
             <Input
               label="Agreed Price Per KG (₹)"
+              leftIcon={IndianRupee}
               type="number"
               step="0.01"
               min="0.01"
@@ -656,116 +718,173 @@ export default function SalesPage() {
               onChange={(e) => setForm((prev) => ({ ...prev, ratePerKg: e.target.value }))}
               placeholder="e.g. 120"
             />
-          </div>
+          </motion.div>
 
-          {/* MUTTAI WEIGHT DETAILS SECTION */}
-          <div className="border border-[#E5E9E2] rounded-xl overflow-hidden bg-white">
-            <div className="px-4 py-3 bg-[#F8F7F0] border-b border-[#E5E9E2] flex flex-wrap items-center justify-between gap-2">
+          {/* MUTTAI WEIGHT DETAILS 3D SECTION */}
+          <motion.div
+            initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.26, delay: prefersReduced ? 0 : 0.08 }}
+            className="rounded-2xl border border-[#DFDCD0] overflow-hidden bg-white shadow-[0_10px_28px_-12px_rgba(11,43,32,0.14)]"
+          >
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B2B20] via-[#10382A] to-[#0B2B20] border-b-2 border-[#C5A46D]/75 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-[#173F2A]">Muttai Weight Details</h3>
-                <p className="text-xs text-[#7A857D]">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Scale className="w-4 h-4 text-[#C5A46D]" />
+                  Muttai Weight Details
+                </h3>
+                <p className="text-xs text-[#E8EFE9]/75 mt-0.5">
                   Enter each muttai weight in KG (decimals allowed, e.g. 75.5). Press Enter or click + Add Muttai.
                 </p>
               </div>
-              <Button type="button" size="sm" onClick={handleAddMuttai}>
+              <Button
+                type="button"
+                size="sm"
+                variant="gold"
+                onClick={handleAddMuttai}
+                className="shadow-[0_6px_16px_-4px_rgba(197,164,109,0.45)] hover:-translate-y-0.5 px-3.5 py-2"
+              >
                 <Plus className="w-3.5 h-3.5" />
                 Add Muttai
               </Button>
             </div>
 
             <div className="overflow-x-auto max-h-72 overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F8F7F0]/70 text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2] sticky top-0">
+              <table className="w-full text-sm border-collapse">
+                <thead className="bg-[#F7F5EE] text-[11px] uppercase tracking-wider text-[#5C6B62] border-b border-[#E4E7DF] sticky top-0 z-10">
                   <tr>
-                    <th className="text-left px-4 py-2.5 w-24">Muttai No.</th>
-                    <th className="text-left px-4 py-2.5">Weight (KG)</th>
-                    <th className="text-right px-4 py-2.5">Rate per KG</th>
-                    <th className="text-right px-4 py-2.5">Amount</th>
-                    <th className="text-center px-3 py-2.5 w-20">Remove</th>
+                    <th className="text-left px-5 py-3 w-28 font-semibold">Muttai No.</th>
+                    <th className="text-left px-5 py-3 font-semibold">Weight (KG)</th>
+                    <th className="text-right px-5 py-3 font-semibold">Rate per KG</th>
+                    <th className="text-right px-5 py-3 font-semibold">Amount</th>
+                    <th className="text-center px-4 py-3 w-20 font-semibold">Remove</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E5E9E2]">
-                  {muttaiRows.map((row, idx) => {
-                    const weight = round2(Number(row.weightKg) || 0);
-                    const rowAmount = round2(weight * ratePerKg);
-                    return (
-                      <tr key={row.id} className="hover:bg-[#F8F7F0]/40">
-                        <td className="px-4 py-2 font-mono font-bold text-[#245C3A]">
-                          Muttai #{idx + 1}
-                        </td>
-                        <td className="px-4 py-2">
-                          <input
-                            ref={(el) => {
-                              muttaiInputRefs.current[row.id] = el;
-                            }}
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            required
-                            value={row.weightKg}
-                            onChange={(e) => handleMuttaiWeightChange(row.id, e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddMuttai();
-                              }
-                            }}
-                            placeholder="e.g. 75.5"
-                            className="w-full max-w-[180px] px-3 py-1.5 text-sm border border-[#E5E9E2] rounded-lg focus:outline-none focus:border-[#245C3A]"
-                          />
-                        </td>
-                        <td className="px-4 py-2 text-right text-[#7A857D]">
-                          {ratePerKg > 0 ? formatCurrency(ratePerKg) : '₹0'}
-                        </td>
-                        <td className="px-4 py-2 text-right font-bold text-[#202B24]">
-                          {formatCurrency(rowAmount)}
-                        </td>
-                        <td className="px-3 py-2 text-center">
-                          <button
-                            type="button"
-                            disabled={muttaiRows.length <= 1}
-                            onClick={() => handleRemoveMuttai(row.id)}
-                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:pointer-events-none"
-                            title="Remove Muttai"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody className="divide-y divide-[#EAECE6] bg-white">
+                  <AnimatePresence initial={false}>
+                    {muttaiRows.map((row, idx) => {
+                      const weight = round2(Number(row.weightKg) || 0);
+                      const rowAmount = round2(weight * ratePerKg);
+                      return (
+                        <motion.tr
+                          key={row.id}
+                          initial={prefersReduced ? false : { opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReduced ? { opacity: 0 } : { opacity: 0, x: -12 }}
+                          transition={{ duration: 0.18 }}
+                          className="bg-white even:bg-[#F7F5EE]/45 hover:bg-[#E8EFE9]/55 transition-colors"
+                        >
+                          <td className="px-5 py-2.5">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#E8EFE9] text-[#176B45] font-mono text-xs font-bold border border-[#176B45]/15">
+                              Muttai #{idx + 1}
+                            </span>
+                          </td>
+                          <td className="px-5 py-2.5">
+                            <input
+                              ref={(el) => {
+                                muttaiInputRefs.current[row.id] = el;
+                              }}
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              required
+                              value={row.weightKg}
+                              onChange={(e) => handleMuttaiWeightChange(row.id, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddMuttai();
+                                }
+                              }}
+                              placeholder="e.g. 75.5"
+                              className="w-full max-w-[190px] px-3.5 py-2 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] font-semibold tabular-nums placeholder:text-[#7A857D]/70 placeholder:font-normal focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_6px_16px_-6px_rgba(197,164,109,0.45)] transition-all duration-200"
+                            />
+                          </td>
+                          <td className="px-5 py-2.5 text-right text-[#6A7870] tabular-nums">
+                            {ratePerKg > 0 ? formatCurrency(ratePerKg) : '₹0'}
+                          </td>
+                          <td className="px-5 py-2.5 text-right font-bold text-[#0B2B20] tabular-nums">
+                            {formatCurrency(rowAmount)}
+                          </td>
+                          <td className="px-4 py-2.5 text-center">
+                            <button
+                              type="button"
+                              disabled={muttaiRows.length <= 1}
+                              onClick={() => handleRemoveMuttai(row.id)}
+                              className="p-2 rounded-xl text-red-600 bg-red-50/70 hover:bg-red-600 hover:text-white hover:scale-105 active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150"
+                              title="Remove Muttai"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </motion.tr>
+                      );
+                    })}
+                  </AnimatePresence>
                 </tbody>
               </table>
             </div>
-          </div>
+          </motion.div>
 
-          {/* LIVE SALES SUMMARY */}
-          <div className="p-4 rounded-xl bg-[#245C3A]/10 border border-[#245C3A]/20 grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div>
-              <p className="text-[11px] uppercase font-semibold text-[#7A857D]">Total Muttai Count</p>
-              <p className="text-lg font-bold text-[#173F2A]">{totalMuttaiCount}</p>
+          {/* LIVE SALES SUMMARY — 3D EXECUTIVE GRADIENT CARD */}
+          <motion.div
+            initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.26, delay: prefersReduced ? 0 : 0.12 }}
+            className="relative overflow-hidden p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#0B2B20] via-[#124A35] to-[#176B45] border border-[#C5A46D]/45 text-white shadow-[0_14px_30px_-10px_rgba(11,43,32,0.45)] grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-8 -top-8 w-40 h-40 rounded-full bg-[#C5A46D]/15 blur-2xl"
+            />
+            <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
+              <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
+                Total Muttai Count
+              </p>
+              <p className="text-lg sm:text-xl font-bold text-white mt-1 tabular-nums">
+                {totalMuttaiCount}
+              </p>
             </div>
-            <div>
-              <p className="text-[11px] uppercase font-semibold text-[#7A857D]">Total Weight Sold</p>
-              <p className="text-lg font-bold text-[#173F2A]">
+            <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
+              <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
+                Total Weight Sold
+              </p>
+              <p className="text-lg sm:text-xl font-bold text-white mt-1 tabular-nums">
                 {formatNumber(totalWeightSold)} KG
               </p>
             </div>
-            <div>
-              <p className="text-[11px] uppercase font-semibold text-[#7A857D]">Rate Per KG</p>
-              <p className="text-lg font-bold text-[#173F2A]">{formatCurrency(ratePerKg)}</p>
+            <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
+              <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
+                Rate Per KG
+              </p>
+              <p className="text-lg sm:text-xl font-bold text-white mt-1 tabular-nums">
+                {formatCurrency(ratePerKg)}
+              </p>
             </div>
-            <div>
-              <p className="text-[11px] uppercase font-semibold text-[#7A857D]">Total Sales Income</p>
-              <p className="text-xl font-bold text-[#245C3A]">{formatCurrency(totalSalesIncome)}</p>
+            <div className="relative z-10 p-3 rounded-xl bg-[#C5A46D]/20 border border-[#C5A46D]/45 shadow-inner">
+              <p className="text-[10px] uppercase font-semibold tracking-wider text-[#F6E6C6] flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-[#C5A46D]" />
+                Total Sales Income
+              </p>
+              <p className="text-xl sm:text-2xl font-extrabold text-[#F6E6C6] mt-0.5 tabular-nums">
+                {formatCurrency(totalSalesIncome)}
+              </p>
             </div>
-          </div>
+          </motion.div>
 
           {/* PAYMENT TRACKING */}
-          <div className="p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[#245C3A]">
-              Payment Tracking
-            </h4>
+          <motion.div
+            initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.26, delay: prefersReduced ? 0 : 0.16 }}
+            className="p-4 sm:p-5 rounded-2xl bg-[#FAF9F5] border border-[#C5A46D]/30 shadow-sm space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[#C5A46D]" />
+              <h4 className="text-xs font-bold uppercase tracking-[0.08em] text-[#0B2B20]">
+                Payment Tracking
+              </h4>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <Select
@@ -783,6 +902,7 @@ export default function SalesPage() {
 
               <Input
                 label="Amount Received (₹)"
+                leftIcon={IndianRupee}
                 type="number"
                 step="0.01"
                 min="0"
@@ -811,29 +931,42 @@ export default function SalesPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-              <div className="p-3 rounded-lg bg-white border border-[#E5E9E2] flex items-center justify-between text-sm">
-                <span className="text-[#7A857D] font-medium">Remaining Receivable Balance:</span>
-                <strong className={remainingBalance > 0 ? 'text-red-700 text-base' : 'text-emerald-700 text-base'}>
+              <div className="px-4 py-3 rounded-xl bg-white border border-[#E2E4DC] flex items-center justify-between text-sm shadow-sm">
+                <span className="text-[#5C6B62] font-medium">Remaining Receivable Balance:</span>
+                <strong
+                  className={
+                    remainingBalance > 0
+                      ? 'text-red-700 text-base font-bold tabular-nums'
+                      : 'text-[#176B45] text-base font-bold tabular-nums'
+                  }
+                >
                   {formatCurrency(remainingBalance)}
                 </strong>
               </div>
               <Input
                 label="Dispatch / Notes (Optional)"
+                leftIcon={FileText}
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 placeholder="Vehicle #, delivery notes..."
               />
             </div>
-          </div>
+          </motion.div>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E9E2]">
-            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>
+          <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-[#C5A46D]/25">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setFormOpen(false)}
+              className="bg-[#F7F5EE] text-[#26342D] border border-[#C5A46D]/45 hover:bg-[#EFECE0] hover:border-[#C5A46D]/75 hover:-translate-y-0.5 px-5 py-2.5 shadow-sm"
+            >
               Cancel
             </Button>
             <Button
               type="submit"
               loading={submitting}
               disabled={hasInvalidMuttai || ratePerKg <= 0}
+              className="bg-gradient-to-r from-[#176B45] via-[#135A39] to-[#0B2B20] border border-[#C5A46D]/45 text-white hover:from-[#125537] hover:to-[#081F17] hover:scale-[1.02] hover:-translate-y-0.5 shadow-[0_10px_24px_-6px_rgba(23,107,69,0.52)] hover:shadow-[0_14px_30px_-6px_rgba(197,164,109,0.38)] px-6 py-2.5"
             >
               Confirm Sale &amp; Generate Invoice
             </Button>
@@ -850,29 +983,38 @@ export default function SalesPage() {
           payModalSale ? `${payModalSale.invoiceNumber} — ${payModalSale.customerName}` : ''
         }
         size="sm"
+        variant="luxury3d"
+        headerIcon={<Wallet className="w-5 h-5" />}
       >
         {payModalSale && (
           <form onSubmit={handleRecordPayment} className="space-y-4">
             {payError && (
               <AlertBanner type="error" message={payError} onDismiss={() => setPayError('')} />
             )}
-            <div className="p-3.5 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] space-y-1.5 text-sm">
+            <div className="p-4 rounded-xl bg-[#F7F5EE] border border-[#DFDCD0] space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-[#7A857D]">Total Invoice Amount:</span>
-                <strong>{formatCurrency(payModalSale.totalSaleAmount)}</strong>
+                <span className="text-[#6A7870]">Total Invoice Amount:</span>
+                <strong className="tabular-nums text-[#0B2B20]">
+                  {formatCurrency(payModalSale.totalSaleAmount)}
+                </strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#7A857D]">Already Received:</span>
-                <strong className="text-emerald-700">{formatCurrency(payModalSale.amountPaid)}</strong>
+                <span className="text-[#6A7870]">Already Received:</span>
+                <strong className="text-[#176B45] tabular-nums">
+                  {formatCurrency(payModalSale.amountPaid)}
+                </strong>
               </div>
-              <div className="flex justify-between pt-1.5 border-t border-[#E5E9E2]">
-                <span className="font-semibold text-[#202B24]">Remaining Receivable:</span>
-                <strong className="text-red-700">{formatCurrency(payModalSale.balanceDue)}</strong>
+              <div className="flex justify-between pt-2 border-t border-[#DFDCD0]">
+                <span className="font-semibold text-[#0B2B20]">Remaining Receivable:</span>
+                <strong className="text-red-700 tabular-nums">
+                  {formatCurrency(payModalSale.balanceDue)}
+                </strong>
               </div>
             </div>
 
             <Input
               label="Amount Received Now (₹)"
+              leftIcon={IndianRupee}
               type="number"
               step="0.01"
               min="1"
@@ -895,16 +1037,26 @@ export default function SalesPage() {
 
             <Input
               label="Notes (Optional)"
+              leftIcon={FileText}
               value={payNotes}
               onChange={(e) => setPayNotes(e.target.value)}
               placeholder="Reference #, cheque or UPI note..."
             />
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E9E2]">
-              <Button type="button" variant="secondary" onClick={() => setPayModalSale(null)}>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setPayModalSale(null)}
+                className="bg-[#F7F5EE] border border-[#C5A46D]/45"
+              >
                 Cancel
               </Button>
-              <Button type="submit" loading={paySubmitting}>
+              <Button
+                type="submit"
+                loading={paySubmitting}
+                className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
+              >
                 Save Payment
               </Button>
             </div>
@@ -919,43 +1071,45 @@ export default function SalesPage() {
         title="Muttai Tobacco Sales Invoice"
         subtitle={invoice?.invoiceNumber}
         size="lg"
+        variant="luxury3d"
+        headerIcon={<Printer className="w-5 h-5" />}
       >
         {invoice && (
           <div className="space-y-5 print-container">
-            <div className="flex justify-between items-start border-b border-[#E5E9E2] pb-4">
+            <div className="flex justify-between items-start border-b border-[#DFDCD0] pb-4">
               <div>
-                <h2 className="text-xl font-bold text-[#173F2A]">J&amp;V AGRO INDUSTRIES</h2>
-                <p className="text-xs text-[#D4A84B] font-semibold uppercase tracking-widest">
+                <h2 className="text-xl font-bold text-[#0B2B20]">J&amp;V AGRO INDUSTRIES</h2>
+                <p className="text-xs text-[#C5A46D] font-semibold uppercase tracking-widest">
                   Rooted in Tradition. Built on Trust.
                 </p>
-                <p className="text-xs text-[#7A857D] mt-1">
+                <p className="text-xs text-[#6A7870] mt-1">
                   Wholesale Tobacco Sales &amp; Muttai Invoice
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs uppercase font-bold text-[#7A857D]">Invoice #</p>
-                <p className="font-mono font-bold text-[#245C3A] text-base">
+                <p className="text-xs uppercase font-bold text-[#6A7870]">Invoice #</p>
+                <p className="font-mono font-bold text-[#176B45] text-base">
                   {invoice.invoiceNumber}
                 </p>
-                <p className="text-xs text-[#7A857D]">{formatDate(invoice.saleDate)}</p>
+                <p className="text-xs text-[#6A7870]">{formatDate(invoice.saleDate)}</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#F8F7F0] p-3.5 rounded-xl border border-[#E5E9E2] text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#F7F5EE] p-4 rounded-xl border border-[#DFDCD0] text-xs">
               <div>
-                <p className="text-[#7A857D] uppercase font-semibold mb-1">Buyer Details</p>
-                <p className="text-sm font-bold text-[#202B24]">{invoice.customerName}</p>
-                {invoice.customerPhone && <p className="text-[#7A857D]">{invoice.customerPhone}</p>}
+                <p className="text-[#6A7870] uppercase font-semibold mb-1">Buyer Details</p>
+                <p className="text-sm font-bold text-[#0B2B20]">{invoice.customerName}</p>
+                {invoice.customerPhone && <p className="text-[#6A7870]">{invoice.customerPhone}</p>}
               </div>
               <div className="sm:text-right">
-                <p className="text-[#7A857D] uppercase font-semibold mb-1">Sale Rate &amp; Method</p>
+                <p className="text-[#6A7870] uppercase font-semibold mb-1">Sale Rate &amp; Method</p>
                 {invoice.batchNumber && invoice.batchNumber !== '-' && (
-                  <p className="font-mono font-bold text-[#245C3A]">{invoice.batchNumber}</p>
+                  <p className="font-mono font-bold text-[#176B45]">{invoice.batchNumber}</p>
                 )}
-                <p className="text-[#202B24] font-semibold">
+                <p className="text-[#0B2B20] font-semibold">
                   Rate Per KG: {formatCurrency(invoice.ratePerUnit)}/Kg
                 </p>
-                <p className="text-[#7A857D]">
+                <p className="text-[#6A7870]">
                   Payment: {formatMethodLabel(invoice.paymentMethod)}
                 </p>
               </div>
@@ -963,12 +1117,12 @@ export default function SalesPage() {
 
             {/* Individual Muttai Weight Details Table */}
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#245C3A] mb-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#176B45] mb-2">
                 Muttai Weight Details
               </h4>
-              <div className="border border-[#E5E9E2] rounded-xl overflow-hidden">
+              <div className="border border-[#DFDCD0] rounded-xl overflow-hidden">
                 <table className="w-full text-xs">
-                  <thead className="bg-[#F8F7F0] text-[#7A857D] uppercase border-b border-[#E5E9E2]">
+                  <thead className="bg-[#0B2B20] text-[#F7F5EE] uppercase border-b-2 border-[#C5A46D]">
                     <tr>
                       <th className="text-left px-3.5 py-2.5">Muttai No.</th>
                       <th className="text-right px-3.5 py-2.5">Weight (KG)</th>
@@ -976,20 +1130,20 @@ export default function SalesPage() {
                       <th className="text-right px-3.5 py-2.5">Amount</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E5E9E2]">
+                  <tbody className="divide-y divide-[#EAECE6] bg-white">
                     {Array.isArray(invoice.muttaiItems) && invoice.muttaiItems.length > 0 ? (
                       invoice.muttaiItems.map((m: any) => (
-                        <tr key={m.id || m.muttaiNo}>
-                          <td className="px-3.5 py-2 font-mono font-semibold text-[#245C3A]">
+                        <tr key={m.id || m.muttaiNo} className="even:bg-[#F7F5EE]/50">
+                          <td className="px-3.5 py-2 font-mono font-semibold text-[#176B45]">
                             Muttai {m.muttaiNo}
                           </td>
-                          <td className="px-3.5 py-2 text-right font-medium">
+                          <td className="px-3.5 py-2 text-right font-medium tabular-nums">
                             {formatNumber(m.weightKg)} KG
                           </td>
-                          <td className="px-3.5 py-2 text-right text-[#7A857D]">
+                          <td className="px-3.5 py-2 text-right text-[#6A7870] tabular-nums">
                             {formatCurrency(m.ratePerKg ?? invoice.ratePerUnit)}
                           </td>
-                          <td className="px-3.5 py-2 text-right font-bold text-[#202B24]">
+                          <td className="px-3.5 py-2 text-right font-bold text-[#0B2B20] tabular-nums">
                             {formatCurrency(m.amount)}
                           </td>
                         </tr>
@@ -1002,13 +1156,13 @@ export default function SalesPage() {
                             ? ` (Batch ${invoice.batchNumber})`
                             : ''}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right">
+                        <td className="px-3.5 py-2.5 text-right tabular-nums">
                           {formatNumber(invoice.quantitySold)} {invoice.quantityUnit || 'KG'}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right">
+                        <td className="px-3.5 py-2.5 text-right tabular-nums">
                           {formatCurrency(invoice.ratePerUnit)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right font-bold">
+                        <td className="px-3.5 py-2.5 text-right font-bold tabular-nums">
                           {formatCurrency(invoice.totalSaleAmount)}
                         </td>
                       </tr>
@@ -1019,47 +1173,54 @@ export default function SalesPage() {
             </div>
 
             {/* Invoice Summary */}
-            <div className="border border-[#E5E9E2] rounded-xl overflow-hidden text-sm">
-              <div className="flex justify-between px-4 py-2.5 border-b border-[#E5E9E2] bg-[#F8F7F0]/60">
-                <span className="text-[#7A857D]">Total Muttai Count</span>
-                <strong>
+            <div className="border border-[#DFDCD0] rounded-xl overflow-hidden text-sm bg-white">
+              <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6] bg-[#F7F5EE]/70">
+                <span className="text-[#6A7870]">Total Muttai Count</span>
+                <strong className="tabular-nums">
                   {Number(invoice.muttaiCount) || invoice.muttaiItems?.length || 0} muttai
                 </strong>
               </div>
-              <div className="flex justify-between px-4 py-2.5 border-b border-[#E5E9E2]">
-                <span className="text-[#7A857D]">Total Weight</span>
-                <strong>{formatNumber(invoice.quantitySold)} KG</strong>
+              <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6]">
+                <span className="text-[#6A7870]">Total Weight</span>
+                <strong className="tabular-nums">{formatNumber(invoice.quantitySold)} KG</strong>
               </div>
-              <div className="flex justify-between px-4 py-3 bg-[#245C3A]/10 font-bold text-[#173F2A] border-b border-[#E5E9E2]">
+              <div className="flex justify-between px-4 py-3 bg-[#E8EFE9] font-bold text-[#0B2B20] border-b border-[#EAECE6]">
                 <span>Total Sales Amount</span>
-                <span className="text-base">{formatCurrency(invoice.totalSaleAmount)}</span>
+                <span className="text-base tabular-nums">{formatCurrency(invoice.totalSaleAmount)}</span>
               </div>
-              <div className="flex justify-between px-4 py-2.5 border-b border-[#E5E9E2] text-emerald-700">
+              <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6] text-[#176B45]">
                 <span>Amount Received ({formatMethodLabel(invoice.paymentMethod)})</span>
-                <strong>{formatCurrency(invoice.amountPaid)}</strong>
+                <strong className="tabular-nums">{formatCurrency(invoice.amountPaid)}</strong>
               </div>
-              <div className="flex justify-between px-4 py-2.5 border-b border-[#E5E9E2] text-red-700">
+              <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6] text-red-700">
                 <span>Balance Receivable</span>
-                <strong>{formatCurrency(invoice.balanceDue)}</strong>
+                <strong className="tabular-nums">{formatCurrency(invoice.balanceDue)}</strong>
               </div>
               <div className="flex justify-between items-center px-4 py-2.5">
-                <span className="text-[#7A857D]">Payment Status</span>
+                <span className="text-[#6A7870]">Payment Status</span>
                 <PaymentStatusBadge status={invoice.paymentStatus} />
               </div>
             </div>
 
             {invoice.notes && (
-              <p className="text-xs text-[#7A857D]">
+              <p className="text-xs text-[#6A7870]">
                 <strong>Notes:</strong> {invoice.notes}
               </p>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E9E2] no-print">
-              <Button variant="secondary" onClick={() => setInvoice(null)}>
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25 no-print">
+              <Button
+                variant="secondary"
+                onClick={() => setInvoice(null)}
+                className="bg-[#F7F5EE] border border-[#C5A46D]/45"
+              >
                 Close
               </Button>
-              <Button onClick={() => window.print()}>
-                <Printer className="w-4 h-4" />
+              <Button
+                onClick={() => window.print()}
+                className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
+              >
+                <Printer className="w-4 h-4 text-[#F6E6C6]" />
                 Print Invoice
               </Button>
             </div>

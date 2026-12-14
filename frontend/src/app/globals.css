@@ -95,6 +95,24 @@
   animation: jvGradientShift 5s ease-in-out infinite;
 }
 
+@keyframes jvAmbientDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -12px, 0) scale(1.05);
+  }
+}
+
+.jv-ambient-drift {
+  animation: jvAmbientDrift 18s ease-in-out infinite;
+}
+
+.jv-ambient-drift-slow {
+  animation: jvAmbientDrift 24s ease-in-out infinite reverse;
+}
+
 /* Sleek dark emerald scrollbar inside ERP sidebar */
 .jv-sidebar-scroll {
   scrollbar-width: thin;
@@ -117,7 +135,9 @@
 @media (prefers-reduced-motion: reduce) {
   .jv-page-next,
   .jv-page-prev,
-  .jv-stagger-row {
+  .jv-stagger-row,
+  .jv-ambient-drift,
+  .jv-ambient-drift-slow {
     animation: none !important;
   }
 }

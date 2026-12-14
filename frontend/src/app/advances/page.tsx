@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
-import { formatCurrency, formatDate, toInputDate } from '@/lib/utils';
+import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -29,6 +30,8 @@ import {
   FileText,
   ArrowDownLeft,
   ArrowUpRight,
+  IndianRupee,
+  Calendar,
 } from 'lucide-react';
 
 type HistoryPreset = 'ALL' | 'THIS_WEEK' | 'THIS_MONTH' | 'CUSTOM';
@@ -42,6 +45,7 @@ const formatPaymentMethod = (method?: string) => {
 };
 
 export default function AdvancesPage() {
+  const prefersReduced = useReducedMotion();
   const [workers, setWorkers] = useState<any[]>([]);
   const [historyItems, setHistoryItems] = useState<any[]>([]);
   const [advancesList, setAdvancesList] = useState<any[]>([]);
@@ -199,257 +203,369 @@ export default function AdvancesPage() {
   const totalCurrentOutstanding = workers.reduce((s, w) => s + (Number(w.outstandingAdvance) || 0), 0);
   const workersWithBalanceCount = workers.filter((w) => Number(w.outstandingAdvance) > 0).length;
 
+  const sectionAnim = (delay = 0) =>
+    prefersReduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 12 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.34, delay, ease: [0.22, 1, 0.36, 1] },
+        };
+
   return (
     <AppLayout pageTitle="Advances">
-      <PageHeader
-        title="Worker Advances"
-        description="Give worker advances on any day of the week and check each worker's advance balance and payment history."
-        actions={
-          <Button onClick={() => openGiveAdvanceModal()}>
-            <Plus className="w-4 h-4" />
-            Give Advance
-          </Button>
-        }
-      />
+      <motion.div {...sectionAnim(0)}>
+        <PageHeader
+          title="Worker Advances"
+          description="Give worker advances on any day of the week and check each worker's advance balance and payment history."
+          actions={
+            <Button
+              onClick={() => openGiveAdvanceModal()}
+              className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-4 py-2.5"
+            >
+              <Plus className="w-4 h-4 text-[#F6E6C6]" />
+              Give Advance
+            </Button>
+          }
+        />
+      </motion.div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard
           title="Total Advances Given"
           value={formatCurrency(totalAdvancesGivenAll)}
+          numericValue={totalAdvancesGivenAll}
+          formatter={formatCurrency}
           icon={HandCoins}
           accent="gold"
+          variant="gold"
+          showSparkline
         />
         <StatCard
           title="Current Advance Balance"
           value={formatCurrency(totalCurrentOutstanding)}
+          numericValue={totalCurrentOutstanding}
+          formatter={formatCurrency}
           subtitle="Total across all workers"
           icon={AlertTriangle}
-          accent="red"
+          accent="green"
+          variant="deep-emerald"
+          showSparkline
         />
         <StatCard
           title="Workers With Advance"
           value={workersWithBalanceCount}
+          numericValue={workersWithBalanceCount}
+          formatter={(v) => formatNumber(Math.round(v))}
           icon={Users}
-          accent="green"
+          accent="gold"
+          variant="emerald"
+          showSparkline
         />
-      </div>
+      </motion.div>
 
-      {/* Simple Worker-Wise Advance Balance Cards */}
+      {/* Colored & 3D-Animated Worker-Wise Advance Balance Cards */}
       {workers.length > 0 && (
-        <Card className="p-5 mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div>
-              <h3 className="text-sm font-bold text-[#202B24]">Worker Advance Balances</h3>
-              <p className="text-xs text-[#7A857D]">
-                Click Give Advance to pay an advance to any worker, or view their complete advance ledger.
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {workers.map((w) => (
-              <div
-                key={w.id}
-                className="p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-base font-bold text-[#202B24]">{w.name}</p>
-                    <p className="text-xs text-[#7A857D]">
-                      {w.workerType === 'MALE' ? 'Male' : w.workerType === 'FEMALE' ? 'Female' : 'Other'} •{' '}
-                      {w.wageCalculationType === 'PUDI_COUNT' ? 'Piece Rate' : 'Daily Wage'}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className={`text-lg font-extrabold ${
-                        Number(w.outstandingAdvance) > 0 ? 'text-red-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      {formatCurrency(w.outstandingAdvance || 0)}
-                    </span>
-                    <span className="block text-[11px] text-[#7A857D]">Advance Balance</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 pt-2 border-t border-[#E5E9E2]">
-                  <Button
-                    size="sm"
-                    className="flex-1"
-                    onClick={() => openGiveAdvanceModal(w.id)}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Give Advance
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openWorkerLedger(w.id)}
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    Ledger
-                  </Button>
-                </div>
+        <motion.div {...sectionAnim(0.1)}>
+          <Card className="p-5 sm:p-6 mb-6 border-[#DFDCD0] shadow-[0_12px_32px_-14px_rgba(11,43,32,0.12)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 className="text-base font-bold text-[#0B2B20] flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[#C5A46D]" />
+                  Worker Advance Balances
+                </h3>
+                <p className="text-xs text-[#6A7870] mt-0.5">
+                  Click Give Advance to pay an advance to any worker, or view their complete advance ledger.
+                </p>
               </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {/* Simple Payment History (Salary + Advance) */}
-      <Card className="overflow-hidden">
-        <div className="p-4 sm:p-5 bg-[#F8F7F0] border-b border-[#E5E9E2] space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div>
-              <h3 className="text-base font-bold text-[#173F2A]">
-                Payment History (Salaries &amp; Advances)
-              </h3>
-              <p className="text-xs text-[#7A857D]">
-                All salary payouts and advance payments recorded separately for clear tracking.
-              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {(['THIS_WEEK', 'THIS_MONTH', 'ALL', 'CUSTOM'] as HistoryPreset[]).map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setHistoryPreset(preset)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    historyPreset === preset
-                      ? 'bg-[#245C3A] text-white border-[#173F2A]'
-                      : 'bg-white text-[#7A857D] border-[#E5E9E2] hover:text-[#202B24]'
-                  }`}
-                >
-                  {preset === 'THIS_WEEK'
-                    ? 'This Week'
-                    : preset === 'THIS_MONTH'
-                    ? 'This Month'
-                    : preset === 'ALL'
-                    ? 'All History'
-                    : 'Custom Range'}
-                </button>
-              ))}
-            </div>
-          </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {workers.map((w, idx) => {
+                const balance = Number(w.outstandingAdvance) || 0;
+                const hasBalance = balance > 0;
+                const isMale = w.workerType === 'MALE';
+                const cardTheme = hasBalance
+                  ? {
+                      surface:
+                        'bg-gradient-to-br from-[#FFF9EB] via-[#FDF4DF] to-[#FAF0D4] border-[#C5A46D]/60 shadow-[0_12px_26px_-12px_rgba(155,117,35,0.28)]',
+                      topBar: 'from-[#B91C1C] via-[#C5A46D] to-[#9D7B43]',
+                      avatar:
+                        'bg-gradient-to-br from-[#9D7B43] to-[#6B4F21] text-white ring-2 ring-[#C5A46D]/45',
+                      pill: 'bg-white/80 text-[#7B5B21] border-[#C5A46D]/40',
+                      balanceColor: 'text-red-700',
+                      balanceBg: 'bg-red-50/90 border-red-200/80',
+                    }
+                  : isMale
+                  ? {
+                      surface:
+                        'bg-gradient-to-br from-[#EFF8F3] via-[#E8EFE9]/85 to-white border-[#176B45]/25 shadow-[0_12px_26px_-12px_rgba(23,107,69,0.22)]',
+                      topBar: 'from-[#0B2B20] via-[#176B45] to-[#2C885C]',
+                      avatar:
+                        'bg-gradient-to-br from-[#176B45] to-[#0B2B20] text-white ring-2 ring-[#C5A46D]/40',
+                      pill: 'bg-white/85 text-[#176B45] border-[#176B45]/20',
+                      balanceColor: 'text-[#176B45]',
+                      balanceBg: 'bg-[#E8EFE9]/80 border-[#176B45]/20',
+                    }
+                  : {
+                      surface:
+                        'bg-gradient-to-br from-[#FCF9F0] via-[#F7F0DE] to-white border-[#C5A46D]/40 shadow-[0_12px_26px_-12px_rgba(142,108,50,0.22)]',
+                      topBar: 'from-[#C5A46D] via-[#B49158] to-[#176B45]',
+                      avatar:
+                        'bg-gradient-to-br from-[#B49158] to-[#7A5E2C] text-white ring-2 ring-[#F6E6C6]/60',
+                      pill: 'bg-white/85 text-[#8E6C32] border-[#C5A46D]/35',
+                      balanceColor: 'text-[#176B45]',
+                      balanceBg: 'bg-white/85 border-[#C5A46D]/35',
+                    };
 
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[220px]">
-              <Select
-                label="Filter by Worker"
-                value={workerFilter}
-                onChange={(e) => setWorkerFilter(e.target.value)}
-                options={[
-                  { value: '', label: 'All Workers' },
-                  ...workers.map((w) => ({
-                    value: w.id,
-                    label: `${w.name} (Advance: ₹${w.outstandingAdvance || 0})`,
-                  })),
-                ]}
-              />
-            </div>
+                return (
+                  <motion.div
+                    key={w.id}
+                    initial={prefersReduced ? false : { opacity: 0, y: 14, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{
+                      duration: 0.28,
+                      delay: prefersReduced ? 0 : Math.min(idx * 0.045, 0.35),
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    whileHover={prefersReduced ? undefined : { y: -4, scale: 1.015 }}
+                    className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition-shadow duration-200 hover:shadow-[0_18px_36px_-12px_rgba(11,43,32,0.24)] ${cardTheme.surface}`}
+                  >
+                    {/* Top colored accent hairline */}
+                    <div
+                      aria-hidden="true"
+                      className={`absolute top-0 inset-x-0 h-1 bg-gradient-to-r ${cardTheme.topBar}`}
+                    />
 
-            {historyPreset === 'CUSTOM' && (
-              <>
-                <Input
-                  label="From Date"
-                  type="date"
-                  value={customStart}
-                  onChange={(e) => setCustomStart(e.target.value)}
-                  className="w-40"
-                />
-                <Input
-                  label="To Date"
-                  type="date"
-                  value={customEnd}
-                  onChange={(e) => setCustomEnd(e.target.value)}
-                  className="w-40"
-                />
-                <Button
-                  size="sm"
-                  onClick={() => fetchHistory(workerFilter, 'CUSTOM', customStart, customEnd)}
-                >
-                  Apply Dates
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
+                    {/* Subtle ambient sheen */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-8 -top-8 w-24 h-24 rounded-full bg-white/40 blur-2xl"
+                    />
 
-        {loading || historyLoading ? (
-          <LoadingState message="Loading payment history..." />
-        ) : historyItems.length === 0 ? (
-          <EmptyState
-            title="No payments found"
-            description="Click Give Advance to pay an advance, or switch to All History."
-            action={
-              <Button onClick={() => openGiveAdvanceModal()}>
-                <Plus className="w-4 h-4" /> Give Advance
-              </Button>
-            }
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-white text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
-                <tr>
-                  <th className="text-left px-4 py-3 font-semibold">Date</th>
-                  <th className="text-left px-4 py-3 font-semibold">Worker</th>
-                  <th className="text-left px-4 py-3 font-semibold">Transaction Type</th>
-                  <th className="text-right px-4 py-3 font-semibold">Amount</th>
-                  <th className="text-left px-4 py-3 font-semibold">Payment Method</th>
-                  <th className="text-left px-4 py-3 font-semibold">Notes</th>
-                  <th className="text-right px-4 py-3 font-semibold">Receipt</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E9E2]">
-                {historyItems.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-[#F8F7F0]/60">
-                    <td className="px-4 py-3.5 text-[#7A857D] whitespace-nowrap">
-                      {formatDate(tx.date)}
-                    </td>
-                    <td className="px-4 py-3.5 font-semibold text-[#202B24]">{tx.workerName}</td>
-                    <td className="px-4 py-3.5">
-                      <Badge variant={tx.transactionType === 'SALARY' ? 'green' : 'gold'}>
-                        {tx.transactionType === 'SALARY' ? 'Salary' : 'Advance'}
-                      </Badge>
-                    </td>
-                    <td
-                      className={`px-4 py-3.5 text-right font-bold ${
-                        tx.transactionType === 'SALARY' ? 'text-[#173F2A]' : 'text-[#9B7523]'
-                      }`}
-                    >
-                      {formatCurrency(tx.amount)}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <Badge variant="neutral">{formatPaymentMethod(tx.paymentMethod)}</Badge>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-[#7A857D] max-w-[240px] truncate">
-                      {tx.notes || '-'}
-                    </td>
-                    <td className="px-4 py-3.5 text-right">
+                    <div className="relative z-10 flex items-start justify-between gap-3 pt-0.5">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-full font-bold text-sm flex items-center justify-center shrink-0 shadow-sm ${cardTheme.avatar}`}
+                        >
+                          {w.name?.charAt(0)?.toUpperCase() || 'W'}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-base font-bold text-[#0B2B20] truncate">{w.name}</p>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 mt-1 rounded-full text-[11px] font-semibold border ${cardTheme.pill}`}
+                          >
+                            {w.workerType === 'MALE' ? 'Male' : w.workerType === 'FEMALE' ? 'Female' : 'Other'} •{' '}
+                            {w.wageCalculationType === 'PUDI_COUNT' ? 'Piece Rate' : 'Daily Wage'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div
+                        className={`text-right px-2.5 py-1.5 rounded-xl border shrink-0 ${cardTheme.balanceBg}`}
+                      >
+                        <span className={`text-base sm:text-lg font-extrabold tabular-nums block leading-tight ${cardTheme.balanceColor}`}>
+                          {formatCurrency(balance)}
+                        </span>
+                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6A7870] mt-0.5">
+                          Balance
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative z-10 flex items-center gap-2.5 pt-3 border-t border-black/[0.06]">
+                      <Button
+                        size="sm"
+                        className="flex-1 bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] border border-[#C5A46D]/35 shadow-sm hover:shadow-md hover:-translate-y-0.5 py-2"
+                        onClick={() => openGiveAdvanceModal(w.id)}
+                      >
+                        <Plus className="w-3.5 h-3.5 text-[#F6E6C6]" />
+                        Give Advance
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          tx.transactionType === 'SALARY'
-                            ? openSalaryReceiptById(tx.recordId)
-                            : setAdvanceReceipt(tx.details)
-                        }
+                        className="bg-white/90 text-[#0B2B20] border-[#C5A46D]/45 hover:bg-[#F7F5EE] hover:border-[#176B45]/45 hover:-translate-y-0.5 py-2"
+                        onClick={() => openWorkerLedger(w.id)}
                       >
-                        <FileText className="w-3.5 h-3.5" />
-                        View Details
+                        <History className="w-3.5 h-3.5 text-[#176B45]" />
+                        Ledger
                       </Button>
-                    </td>
-                  </tr>
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </Card>
+        </motion.div>
+      )}
+
+      {/* Simple Payment History (Salary + Advance) */}
+      <motion.div {...sectionAnim(0.15)}>
+        <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
+          <div className="p-4 sm:p-5 bg-[#FAF9F5] border-b border-[#E4E7DF] space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#0B2B20]">
+                  Payment History (Salaries &amp; Advances)
+                </h3>
+                <p className="text-xs text-[#6A7870] mt-0.5">
+                  All salary payouts and advance payments recorded separately for clear tracking.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(['THIS_WEEK', 'THIS_MONTH', 'ALL', 'CUSTOM'] as HistoryPreset[]).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setHistoryPreset(preset)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all duration-200 ${
+                      historyPreset === preset
+                        ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-white border-[#C5A46D]/45 shadow-sm'
+                        : 'bg-white text-[#5C6B62] border-[#E2E4DC] hover:text-[#0B2B20] hover:border-[#176B45]/35'
+                    }`}
+                  >
+                    {preset === 'THIS_WEEK'
+                      ? 'This Week'
+                      : preset === 'THIS_MONTH'
+                      ? 'This Month'
+                      : preset === 'ALL'
+                      ? 'All History'
+                      : 'Custom Range'}
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[220px]">
+                <Select
+                  label="Filter by Worker"
+                  value={workerFilter}
+                  onChange={(e) => setWorkerFilter(e.target.value)}
+                  options={[
+                    { value: '', label: 'All Workers' },
+                    ...workers.map((w) => ({
+                      value: w.id,
+                      label: `${w.name} (Advance: ₹${w.outstandingAdvance || 0})`,
+                    })),
+                  ]}
+                />
+              </div>
+
+              {historyPreset === 'CUSTOM' && (
+                <>
+                  <Input
+                    label="From Date"
+                    type="date"
+                    value={customStart}
+                    onChange={(e) => setCustomStart(e.target.value)}
+                    className="w-40"
+                  />
+                  <Input
+                    label="To Date"
+                    type="date"
+                    value={customEnd}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                    className="w-40"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => fetchHistory(workerFilter, 'CUSTOM', customStart, customEnd)}
+                  >
+                    Apply Dates
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-        )}
-      </Card>
+
+          {loading || historyLoading ? (
+            <LoadingState message="Loading payment history..." />
+          ) : historyItems.length === 0 ? (
+            <EmptyState
+              title="No payments found"
+              description="Click Give Advance to pay an advance, or switch to All History."
+              action={
+                <Button onClick={() => openGiveAdvanceModal()}>
+                  <Plus className="w-4 h-4" /> Give Advance
+                </Button>
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm border-collapse">
+                <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
+                  <tr>
+                    <th className="text-left px-5 py-3.5 font-semibold">Date</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Worker</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Transaction Type</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">Amount</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Payment Method</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Notes</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">Receipt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EAECE6] bg-white">
+                  {historyItems.map((tx, idx) => (
+                    <motion.tr
+                      key={tx.id}
+                      initial={prefersReduced ? false : { opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{
+                        duration: 0.2,
+                        delay: prefersReduced ? 0 : Math.min(idx * 0.025, 0.2),
+                      }}
+                      className="bg-white even:bg-[#F7F5EE]/55 hover:bg-[#E8EFE9]/60 transition-colors"
+                    >
+                      <td className="px-5 py-3.5 text-[#6A7870] whitespace-nowrap">
+                        {formatDate(tx.date)}
+                      </td>
+                      <td className="px-5 py-3.5 font-bold text-[#0B2B20]">{tx.workerName}</td>
+                      <td className="px-5 py-3.5">
+                        <Badge variant={tx.transactionType === 'SALARY' ? 'green' : 'gold'}>
+                          {tx.transactionType === 'SALARY' ? 'Salary' : 'Advance'}
+                        </Badge>
+                      </td>
+                      <td
+                        className={`px-5 py-3.5 text-right font-bold tabular-nums ${
+                          tx.transactionType === 'SALARY' ? 'text-[#176B45]' : 'text-[#8E6C32]'
+                        }`}
+                      >
+                        {formatCurrency(tx.amount)}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <Badge variant="neutral">{formatPaymentMethod(tx.paymentMethod)}</Badge>
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-[#6A7870] max-w-[240px] truncate">
+                        {tx.notes || '-'}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            tx.transactionType === 'SALARY'
+                              ? openSalaryReceiptById(tx.recordId)
+                              : setAdvanceReceipt(tx.details)
+                          }
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          View Details
+                        </Button>
+                      </td>
+                    </motion.tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </motion.div>
 
       {/* SIMPLE GIVE ADVANCE MODAL */}
       <Modal
@@ -458,6 +574,7 @@ export default function AdvancesPage() {
         title="Give Advance"
         subtitle="Give an advance on any day — balances carry forward without automatic salary deduction"
         size="sm"
+        headerIcon={<HandCoins className="w-5 h-5" />}
       >
         <form onSubmit={handleConfirmAdvance} className="space-y-4">
           {formError && (
@@ -477,14 +594,14 @@ export default function AdvancesPage() {
           />
 
           {selectedWorker && (
-            <div className="p-3.5 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2] flex items-center justify-between">
+            <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white border border-[#C5A46D]/45 flex items-center justify-between shadow-sm">
               <div>
-                <p className="text-xs text-[#7A857D]">Worker Name</p>
-                <p className="text-sm font-bold text-[#202B24]">{selectedWorker.name}</p>
+                <p className="text-[11px] uppercase tracking-wider text-[#E8EFE9]/75">Worker Name</p>
+                <p className="text-sm font-bold text-white">{selectedWorker.name}</p>
               </div>
               <div className="text-right">
-                <p className="text-xs text-[#7A857D]">Current Advance Balance</p>
-                <p className="text-base font-bold text-red-700">
+                <p className="text-[11px] uppercase tracking-wider text-[#E8EFE9]/75">Current Advance Balance</p>
+                <p className="text-base font-extrabold text-[#F6E6C6] tabular-nums">
                   {formatCurrency(selectedWorker.outstandingAdvance || 0)}
                 </p>
               </div>
@@ -494,6 +611,7 @@ export default function AdvancesPage() {
           <div className="grid grid-cols-2 gap-3">
             <Input
               label="Amount to Give (₹)"
+              leftIcon={IndianRupee}
               type="number"
               min="1"
               step="1"
@@ -504,6 +622,7 @@ export default function AdvancesPage() {
             />
             <Input
               label="Payment Date"
+              leftIcon={Calendar}
               type="date"
               required
               value={form.date}
@@ -524,17 +643,22 @@ export default function AdvancesPage() {
 
           <Textarea
             label="Notes (Optional)"
+            leftIcon={FileText}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
             placeholder="e.g. Personal need, mid-week advance..."
           />
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25">
             <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" loading={submitting}>
-              <CheckCircle2 className="w-4 h-4" />
+            <Button
+              type="submit"
+              loading={submitting}
+              className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
+            >
+              <CheckCircle2 className="w-4 h-4 text-[#F6E6C6]" />
               Confirm Advance Payment
             </Button>
           </div>
