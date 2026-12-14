@@ -1464,7 +1464,70 @@ async function runTests() {
   await workerService.delete(w16B.id);
   console.log('✅ Test 16 Passed: Worker login credentials, password reset, deactivation & ownership isolation verified.');
 
-  console.log('\n🎉 ALL 16 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
+  // TEST 17: Individual Muttai-wise Purchase Creation, Spoofed Total Override, Edit Recalculation & Delete
+  const farmer17 = await farmerService.create({
+    name: 'QA Muttai Purchase Farmer',
+    phone: '+91 90000 00017',
+    village: 'MuttaiVillage',
+  });
+
+  // Client passes spoofed tobaccoQuantity=999; backend MUST ignore it and calculate 45 + 48 + 42 + 50 = 185 kg
+  const muttaiPur = await purchaseService.create({
+    farmerId: farmer17.id,
+    purchaseDate: '2026-12-14',
+    muttaiWeights: [45, 48, 42, 50],
+    tobaccoQuantity: 999,
+    quantityUnit: 'Kg',
+    ratePerUnit: 145,
+    truckRent: 600,
+    labourCost: 400,
+    otherExpenses: 150,
+    amountPaid: 10000,
+    warehouseLocation: 'Warehouse-Muttai-QA',
+  });
+
+  assert.strictEqual(muttaiPur.muttaiCount, 4, 'Total Muttai Count must equal 4');
+  assert.strictEqual(muttaiPur.tobaccoQuantity, 185, 'Total Tobacco Quantity must equal 185 kg (ignoring spoofed total)');
+  assert.strictEqual(muttaiPur.purchaseAmount, 26825, 'Farmer Leaf Cost must equal 185 * 145 = 26825');
+  assert.strictEqual(muttaiPur.totalPurchaseCost, 27975, 'Overall cost must equal 26825 + 600 + 400 + 150 = 27975');
+  assert.strictEqual(muttaiPur.remainingPayment, 16825, 'Farmer Balance Due must equal 26825 - 10000 = 16825');
+
+  const muttaiPurDetail = await purchaseService.getById(muttaiPur.id);
+  assert(muttaiPurDetail && muttaiPurDetail.muttaiItems.length === 4, 'All 4 muttai items must persist');
+  assert.deepStrictEqual(
+    muttaiPurDetail.muttaiItems.map((m: any) => ({ muttaiNo: m.muttaiNo, weightKg: m.weightKg })),
+    [
+      { muttaiNo: 1, weightKg: 45 },
+      { muttaiNo: 2, weightKg: 48 },
+      { muttaiNo: 3, weightKg: 42 },
+      { muttaiNo: 4, weightKg: 50 },
+    ],
+    'Individual muttai weights must match sequence and weights'
+  );
+  const muttaiBatches = await inventoryService.getAll();
+  const createdMuttaiBatch = muttaiBatches.find((b: any) => b.purchaseId === muttaiPur.id);
+  assert(createdMuttaiBatch, 'Linked Inventory Batch must be created automatically');
+  assert.strictEqual(createdMuttaiBatch.initialQuantity, 185, 'Batch initial quantity must equal 185 kg');
+  assert.strictEqual(createdMuttaiBatch.currentQuantity, 185, 'Batch current quantity must equal 185 kg');
+
+  // Edit muttai weights -> totals and batch quantities recalculate atomically
+  const updatedMuttaiPur = await purchaseService.update(muttaiPur.id, {
+    muttaiWeights: [{ weightKg: 50.5 }, { weightKg: 49.5 }],
+    ratePerUnit: 150,
+  });
+  assert.strictEqual(updatedMuttaiPur.muttaiCount, 2, 'Updated muttai count must equal 2');
+  assert.strictEqual(updatedMuttaiPur.tobaccoQuantity, 100, 'Updated total quantity must equal 100 kg');
+  assert.strictEqual(updatedMuttaiPur.purchaseAmount, 15000, 'Updated Farmer Leaf Cost must equal 15000');
+
+  const updatedBatchCheck = (await inventoryService.getAll()).find((b: any) => b.purchaseId === muttaiPur.id);
+  assert.strictEqual(updatedBatchCheck?.currentQuantity, 100, 'Linked batch stock must update to 100 kg');
+
+  // Cleanup Test 17
+  await purchaseService.delete(muttaiPur.id);
+  await farmerService.delete(farmer17.id);
+  console.log('✅ Test 17 Passed: Individual Muttai purchase creation, backend independent calculation, batch sync, edit & delete verified.');
+
+  console.log('\n🎉 ALL 17 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
 }
 
 runTests()

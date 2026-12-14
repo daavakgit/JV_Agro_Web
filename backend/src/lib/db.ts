@@ -12,6 +12,7 @@ export interface IDataStore {
   users: any[];
   farmers: any[];
   purchases: any[];
+  purchaseMuttaiItems: any[];
   batches: any[];
   batchEvents: any[];
   processingBatches: any[];
@@ -71,6 +72,7 @@ class DBManager {
     users: [],
     farmers: [],
     purchases: [],
+    purchaseMuttaiItems: [],
     batches: [],
     batchEvents: [],
     processingBatches: [],
@@ -98,6 +100,9 @@ class DBManager {
         this.memoryStore = JSON.parse(raw);
         if (!Array.isArray(this.memoryStore.workTypes)) {
           this.memoryStore.workTypes = [];
+        }
+        if (!Array.isArray(this.memoryStore.purchaseMuttaiItems)) {
+          this.memoryStore.purchaseMuttaiItems = [];
         }
         if (!Array.isArray(this.memoryStore.processingBatches)) {
           this.memoryStore.processingBatches = [];

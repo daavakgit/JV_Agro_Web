@@ -4,10 +4,21 @@ import { purchaseService } from '../services/purchase.service.js';
 import { BatchConflictError } from '../services/inventory.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 
+const muttaiWeightInputSchema = z.union([
+  z.number().positive('Each muttai weight must be greater than zero'),
+  z.object({
+    muttaiNo: z.number().int().positive().optional(),
+    weightKg: z.number().positive('Each muttai weight must be greater than zero'),
+  }),
+]);
+
 export const createPurchaseSchema = z.object({
   farmerId: z.string().min(1, 'Farmer is required'),
   purchaseDate: z.string().min(1, 'Purchase date is required'),
-  tobaccoQuantity: z.number().positive('Quantity must be greater than zero'),
+  muttaiWeights: z
+    .array(muttaiWeightInputSchema)
+    .min(1, 'At least one muttai weight entry is required'),
+  tobaccoQuantity: z.number().positive('Quantity must be greater than zero').optional(),
   quantityUnit: z.string().optional(),
   ratePerUnit: z.number().positive('Rate per unit must be greater than zero'),
   transportCost: z.number().nonnegative().optional(),
@@ -23,6 +34,10 @@ export const createPurchaseSchema = z.object({
 export const updatePurchaseSchema = z.object({
   farmerId: z.string().min(1).optional(),
   purchaseDate: z.string().min(1).optional(),
+  muttaiWeights: z
+    .array(muttaiWeightInputSchema)
+    .min(1, 'At least one muttai weight entry is required')
+    .optional(),
   tobaccoQuantity: z.number().positive('Quantity must be greater than zero').optional(),
   quantityUnit: z.string().optional(),
   ratePerUnit: z.number().positive('Rate per unit must be greater than zero').optional(),

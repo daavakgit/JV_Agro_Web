@@ -45,24 +45,35 @@ model Purchase {
   farmerName        String
   purchaseDate      DateTime
   tobaccoQuantity   Float
-  quantityUnit      String   @default("Kg")
+  muttaiCount       Int                @default(0)
+  quantityUnit      String             @default("Kg")
   ratePerUnit       Float
   purchaseAmount    Float
-  transportCost     Float    @default(0)
-  truckRent         Float    @default(0)
-  labourCost        Float    @default(0)
-  otherExpenses     Float    @default(0)
+  transportCost     Float              @default(0)
+  truckRent         Float              @default(0)
+  labourCost        Float              @default(0)
+  otherExpenses     Float              @default(0)
   totalPurchaseCost Float
-  paymentStatus     String   @default("PENDING") // PAID, PARTIAL, PENDING
-  amountPaid        Float    @default(0)
-  remainingPayment  Float     @default(0)
+  paymentStatus     String             @default("PENDING") // PAID, PARTIAL, PENDING
+  amountPaid        Float              @default(0)
+  remainingPayment  Float              @default(0)
   notes             String?
-  isArchived        Boolean?  @default(false)
+  isArchived        Boolean?           @default(false)
   archivedAt        DateTime?
   archiveReason     String?
+  muttaiItems       PurchaseMuttaiItem[]
   batches           Batch[]
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model PurchaseMuttaiItem {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  purchaseId String   @db.ObjectId
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  muttaiNo   Int
+  weightKg   Float
+  createdAt  DateTime @default(now())
 }
 
 model Batch {
