@@ -11,38 +11,38 @@ function createLeafTexture(): THREE.CanvasTexture {
 
   // Rich golden-emerald base gradient along the tobacco leaf blade
   const grad = ctx.createLinearGradient(0, 0, 512, 512);
-  grad.addColorStop(0, '#1B6E43');
-  grad.addColorStop(0.35, '#2A8F52');
-  grad.addColorStop(0.68, '#7AA83B');
-  grad.addColorStop(1, '#D4AF5A');
+  grad.addColorStop(0, '#125434');
+  grad.addColorStop(0.32, '#278A50');
+  grad.addColorStop(0.68, '#7FAF3D');
+  grad.addColorStop(1, '#E2BE66');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
   // Fine organic leaf cellular mottling
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 450; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
-    const r = 1.5 + Math.random() * 5;
+    const r = 1.5 + Math.random() * 4.8;
     ctx.fillStyle =
-      i % 3 === 0 ? 'rgba(232, 200, 118, 0.08)' : 'rgba(11, 43, 32, 0.08)';
+      i % 3 === 0 ? 'rgba(244, 214, 134, 0.09)' : 'rgba(9, 38, 28, 0.09)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Central midrib & lateral golden-green veins
-  ctx.strokeStyle = 'rgba(234, 208, 134, 0.45)';
+  ctx.strokeStyle = 'rgba(245, 219, 146, 0.55)';
   ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(256, 48);
-  ctx.lineTo(256, 472);
+  ctx.moveTo(256, 44);
+  ctx.lineTo(256, 474);
   ctx.stroke();
 
   ctx.lineWidth = 2.2;
   for (let i = 0; i < 9; i++) {
-    const y = 95 + i * 38;
-    const spread = Math.sin((i / 8) * Math.PI) * 145 + 32;
-    ctx.strokeStyle = 'rgba(218, 192, 116, 0.34)';
+    const y = 92 + i * 38;
+    const spread = Math.sin((i / 8) * Math.PI) * 148 + 30;
+    ctx.strokeStyle = 'rgba(232, 204, 128, 0.4)';
     ctx.beginPath();
     ctx.moveTo(256, y);
     ctx.quadraticCurveTo(256 - spread * 0.55, y - 14, 256 - spread, y - 34);
@@ -65,15 +65,19 @@ function createParticleSprite(): THREE.CanvasTexture {
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
   const radial = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  radial.addColorStop(0, 'rgba(255, 240, 194, 1)');
-  radial.addColorStop(0.35, 'rgba(212, 175, 90, 0.72)');
+  radial.addColorStop(0, 'rgba(255, 245, 206, 1)');
+  radial.addColorStop(0.35, 'rgba(220, 182, 95, 0.78)');
   radial.addColorStop(1, 'rgba(212, 175, 90, 0)');
   ctx.fillStyle = radial;
   ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(canvas);
 }
 
-function buildTobaccoLeafGroup(leafTexture: THREE.CanvasTexture): THREE.Group {
+function buildTobaccoLeafGroup(
+  leafTexture: THREE.CanvasTexture,
+  geometriesToDispose: THREE.BufferGeometry[],
+  materialsToDispose: THREE.Material[]
+): THREE.Group {
   const leafGroup = new THREE.Group();
 
   // Organic broad tobacco leaf contour
@@ -85,7 +89,7 @@ function buildTobaccoLeafGroup(leafTexture: THREE.CanvasTexture): THREE.Group {
   leafShape.bezierCurveTo(-0.92, -0.78, -0.22, -1.35, 0, -1.55);
 
   const bladeGeom = new THREE.ExtrudeGeometry(leafShape, {
-    depth: 0.032,
+    depth: 0.034,
     bevelEnabled: true,
     bevelThickness: 0.018,
     bevelSize: 0.018,
@@ -118,13 +122,15 @@ function buildTobaccoLeafGroup(leafTexture: THREE.CanvasTexture): THREE.Group {
 
   const bladeMat = new THREE.MeshStandardMaterial({
     map: leafTexture,
-    color: new THREE.Color('#E6F5DB'),
-    emissive: new THREE.Color('#143B24'),
-    emissiveIntensity: 0.25,
-    metalness: 0.26,
-    roughness: 0.3,
+    color: new THREE.Color('#ECFAEA'),
+    emissive: new THREE.Color('#133C24'),
+    emissiveIntensity: 0.28,
+    metalness: 0.28,
+    roughness: 0.26,
     side: THREE.DoubleSide,
   });
+  geometriesToDispose.push(bladeGeom);
+  materialsToDispose.push(bladeMat);
 
   const bladeMesh = new THREE.Mesh(bladeGeom, bladeMat);
   bladeMesh.castShadow = true;
@@ -139,14 +145,17 @@ function buildTobaccoLeafGroup(leafTexture: THREE.CanvasTexture): THREE.Group {
     new THREE.Vector3(0, 0.95, 0.09),
     new THREE.Vector3(0, 1.58, -0.02),
   ]);
-  const stemGeom = new THREE.TubeGeometry(stemCurve, 28, 0.028, 8, false);
+  const stemGeom = new THREE.TubeGeometry(stemCurve, 28, 0.029, 8, false);
   const veinMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#CFA858'),
-    emissive: new THREE.Color('#4F3B12'),
-    emissiveIntensity: 0.22,
-    metalness: 0.48,
-    roughness: 0.28,
+    color: new THREE.Color('#DAB463'),
+    emissive: new THREE.Color('#5A4314'),
+    emissiveIntensity: 0.25,
+    metalness: 0.54,
+    roughness: 0.25,
   });
+  geometriesToDispose.push(stemGeom);
+  materialsToDispose.push(veinMat);
+
   const stemMesh = new THREE.Mesh(stemGeom, veinMat);
   leafGroup.add(stemMesh);
 
@@ -162,13 +171,14 @@ function buildTobaccoLeafGroup(leafTexture: THREE.CanvasTexture): THREE.Group {
         new THREE.Vector3(dir * span * 0.88, baseY + 0.34, zBase - 0.12),
       ]);
       const ribGeom = new THREE.TubeGeometry(ribCurve, 12, 0.011, 6, false);
+      geometriesToDispose.push(ribGeom);
       const ribMesh = new THREE.Mesh(ribGeom, veinMat);
       leafGroup.add(ribMesh);
     });
   }
 
-  leafGroup.rotation.z = -0.12;
-  leafGroup.rotation.x = 0.18;
+  leafGroup.rotation.z = -0.1;
+  leafGroup.rotation.x = 0.16;
   return leafGroup;
 }
 
@@ -187,6 +197,8 @@ export function ThreeTobaccoLeafCanvas({
 
     let renderer: THREE.WebGLRenderer | null = null;
     let rafId = 0;
+    const geometriesToDispose: THREE.BufferGeometry[] = [];
+    const materialsToDispose: THREE.Material[] = [];
 
     try {
       const scene = new THREE.Scene();
@@ -194,7 +206,7 @@ export function ThreeTobaccoLeafCanvas({
       const height = container.clientHeight || window.innerHeight;
 
       const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 40);
-      camera.position.set(0, 0.1, width < 640 ? 6.0 : 5.1);
+      camera.position.set(0, 0.12, width < 640 ? 6.1 : 5.15);
 
       renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -204,63 +216,129 @@ export function ThreeTobaccoLeafCanvas({
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(width, height);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 1.2;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       container.appendChild(renderer.domElement);
 
-      // Ambient & emerald rim illumination
-      const ambientLight = new THREE.AmbientLight('#8BD8A5', 0.85);
+      // Ambient, emerald rim, and warm under-fill lighting
+      const ambientLight = new THREE.AmbientLight('#8CE0AA', 0.9);
       scene.add(ambientLight);
 
-      const emeraldRim = new THREE.DirectionalLight('#34D399', 1.75);
-      emeraldRim.position.set(-3.5, 2.5, -2.5);
+      const emeraldRim = new THREE.DirectionalLight('#34D399', 1.9);
+      emeraldRim.position.set(-3.6, 2.6, -2.5);
       scene.add(emeraldRim);
 
-      const bottomFill = new THREE.DirectionalLight('#0F5238', 1.1);
+      const warmRim = new THREE.DirectionalLight('#F3D37A', 1.15);
+      warmRim.position.set(3.2, 1.8, -1.8);
+      scene.add(warmRim);
+
+      const bottomFill = new THREE.DirectionalLight('#0F5238', 1.15);
       bottomFill.position.set(2.0, -3.5, 1.5);
       scene.add(bottomFill);
 
-      // Animated golden key light that sweeps across the leaf
-      const goldenSweepLight = new THREE.PointLight('#FFD778', 5.2, 16, 1.5);
+      // Animated golden sweep light catching veins & orbital rings
+      const goldenSweepLight = new THREE.PointLight('#FFDB80', 5.8, 16, 1.45);
       goldenSweepLight.position.set(-3.2, 1.4, 3.2);
       goldenSweepLight.castShadow = true;
       scene.add(goldenSweepLight);
 
-      const leafTexture = createLeafTexture();
-      const leafGroup = buildTobaccoLeafGroup(leafTexture);
-      scene.add(leafGroup);
+      const stageGroup = new THREE.Group();
+      scene.add(stageGroup);
 
-      // Subtle floating golden particles
-      const particleCount = reducedMotion ? 24 : 95;
+      const leafTexture = createLeafTexture();
+      const heroLeaf = buildTobaccoLeafGroup(leafTexture, geometriesToDispose, materialsToDispose);
+      heroLeaf.position.set(0, 0.25, 0);
+      stageGroup.add(heroLeaf);
+
+      // Two subtle companion accent leaves orbiting in 3D depth
+      const companionLeafA = buildTobaccoLeafGroup(
+        leafTexture,
+        geometriesToDispose,
+        materialsToDispose
+      );
+      companionLeafA.scale.setScalar(0.32);
+      companionLeafA.position.set(-2.05, 0.85, -1.1);
+      companionLeafA.rotation.set(0.35, 0.4, -0.55);
+      stageGroup.add(companionLeafA);
+
+      const companionLeafB = buildTobaccoLeafGroup(
+        leafTexture,
+        geometriesToDispose,
+        materialsToDispose
+      );
+      companionLeafB.scale.setScalar(0.28);
+      companionLeafB.position.set(2.05, -0.25, -0.9);
+      companionLeafB.rotation.set(-0.25, -0.5, 0.65);
+      stageGroup.add(companionLeafB);
+
+      // Twin thin metallic champagne-gold 3D orbital halos
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#E8C670'),
+        emissive: new THREE.Color('#6F5219'),
+        emissiveIntensity: 0.3,
+        metalness: 0.85,
+        roughness: 0.2,
+        transparent: true,
+        opacity: 0.72,
+      });
+      materialsToDispose.push(ringMat);
+
+      const outerHaloGeom = new THREE.TorusGeometry(2.15, 0.014, 16, 120);
+      const innerHaloGeom = new THREE.TorusGeometry(1.75, 0.01, 16, 110);
+      geometriesToDispose.push(outerHaloGeom, innerHaloGeom);
+
+      const outerHalo = new THREE.Mesh(outerHaloGeom, ringMat);
+      outerHalo.position.set(0, 0.25, -0.15);
+      outerHalo.rotation.set(Math.PI / 2.6, 0.28, 0);
+      stageGroup.add(outerHalo);
+
+      const innerHalo = new THREE.Mesh(innerHaloGeom, ringMat);
+      innerHalo.position.set(0, 0.25, -0.15);
+      innerHalo.rotation.set(-Math.PI / 2.8, -0.35, 0.2);
+      stageGroup.add(innerHalo);
+
+      // Floating golden stardust particles
+      const particleCount = reducedMotion ? 28 : 135;
       const positions = new Float32Array(particleCount * 3);
       const speeds = new Float32Array(particleCount);
       for (let i = 0; i < particleCount; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * 8.5;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * 5.6;
-        positions[i * 3 + 2] = (Math.random() - 0.5) * 4.5 - 0.4;
-        speeds[i] = 0.2 + Math.random() * 0.45;
+        positions[i * 3] = (Math.random() - 0.5) * 9.0;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 5.8;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 4.8 - 0.5;
+        speeds[i] = 0.22 + Math.random() * 0.48;
       }
       const particlesGeom = new THREE.BufferGeometry();
       particlesGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       const particleSprite = createParticleSprite();
       const particlesMat = new THREE.PointsMaterial({
-        size: 0.14,
+        size: 0.145,
         map: particleSprite,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.82,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      geometriesToDispose.push(particlesGeom);
+      materialsToDispose.push(particlesMat);
       const particles = new THREE.Points(particlesGeom, particlesMat);
       scene.add(particles);
+
+      // Subtle interactive pointer parallax target
+      const pointer = { x: 0, y: 0 };
+      const handlePointerMove = (ev: PointerEvent) => {
+        if (reducedMotion) return;
+        pointer.x = ((ev.clientX / (window.innerWidth || 1)) - 0.5) * 0.45;
+        pointer.y = -((ev.clientY / (window.innerHeight || 1)) - 0.5) * 0.28;
+      };
+      window.addEventListener('pointermove', handlePointerMove, { passive: true });
 
       const handleResize = () => {
         if (!container || !renderer) return;
         const w = container.clientWidth || window.innerWidth;
         const h = container.clientHeight || window.innerHeight;
         camera.aspect = w / h;
-        camera.position.z = w < 640 ? 6.0 : 5.1;
+        camera.position.z = w < 640 ? 6.1 : 5.15;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
       };
@@ -272,33 +350,57 @@ export function ThreeTobaccoLeafCanvas({
         const elapsed = (now - startTime) / 1000;
 
         if (!reducedMotion) {
-          // Smooth 360° leaf rotation over ~3.6s sequence + gentle float
-          leafGroup.rotation.y = elapsed * ((Math.PI * 2) / 3.6);
-          leafGroup.position.y = Math.sin(elapsed * 2.1) * 0.08 + 0.25;
-          leafGroup.rotation.x = 0.18 + Math.sin(elapsed * 1.4) * 0.06;
+          // Smooth cinematic depth entrance during first 1.1s
+          const introProgress = Math.min(1, elapsed / 1.1);
+          const easedIntro = 1 - Math.pow(1 - introProgress, 3);
+          const scaleFactor = 0.58 + easedIntro * 0.42;
+          heroLeaf.scale.setScalar(scaleFactor);
 
-          // Golden light traveling smoothly across the leaf
-          const sweepPhase = (elapsed / 2.2) * Math.PI;
-          goldenSweepLight.position.x = -3.4 * Math.cos(sweepPhase);
-          goldenSweepLight.position.y = 1.6 * Math.sin(sweepPhase * 0.7) + 0.5;
-          goldenSweepLight.intensity = 4.5 + Math.sin(elapsed * 2.6) * 1.4;
+          // Smooth 360° hero leaf rotation + gentle float
+          heroLeaf.rotation.y = elapsed * ((Math.PI * 2) / 3.8);
+          heroLeaf.position.y = Math.sin(elapsed * 2.1) * 0.08 + 0.26;
+          heroLeaf.rotation.x = 0.16 + Math.sin(elapsed * 1.4) * 0.06;
+
+          // Counter-precessing 3D golden halos
+          outerHalo.rotation.z = elapsed * 0.42;
+          outerHalo.rotation.x = Math.PI / 2.6 + Math.sin(elapsed * 0.9) * 0.08;
+          innerHalo.rotation.z = -elapsed * 0.58;
+          innerHalo.rotation.y = -0.35 + Math.cos(elapsed * 0.8) * 0.1;
+
+          // Companion leaves gentle 3D orbit drift
+          companionLeafA.rotation.y = 0.4 + elapsed * 0.65;
+          companionLeafA.position.y = 0.85 + Math.sin(elapsed * 1.6) * 0.12;
+          companionLeafB.rotation.y = -0.5 - elapsed * 0.55;
+          companionLeafB.position.y = -0.25 + Math.cos(elapsed * 1.5) * 0.11;
+
+          // Smooth pointer-driven 3D stage tilt
+          stageGroup.rotation.y += (pointer.x - stageGroup.rotation.y) * 0.05;
+          stageGroup.rotation.x += (pointer.y - stageGroup.rotation.x) * 0.05;
+
+          // Sweeping golden light traveling across the leaf & rings
+          const sweepPhase = (elapsed / 2.1) * Math.PI;
+          goldenSweepLight.position.x = -3.6 * Math.cos(sweepPhase);
+          goldenSweepLight.position.y = 1.6 * Math.sin(sweepPhase * 0.75) + 0.5;
+          goldenSweepLight.intensity = 5.0 + Math.sin(elapsed * 2.6) * 1.5;
 
           // Subtle camera depth drift
-          camera.position.x = Math.sin(elapsed * 0.8) * 0.14;
-          camera.position.y = 0.1 + Math.cos(elapsed * 0.65) * 0.08;
-          camera.lookAt(0, 0.18, 0);
+          camera.position.x = Math.sin(elapsed * 0.75) * 0.15;
+          camera.position.y = 0.12 + Math.cos(elapsed * 0.6) * 0.08;
+          camera.lookAt(0, 0.2, 0);
 
-          // Floating golden dust particles rising smoothly
+          // Floating golden stardust particles rising smoothly with gentle sway
           const pAttr = particlesGeom.attributes.position as THREE.BufferAttribute;
           for (let i = 0; i < particleCount; i++) {
-            let y = pAttr.getY(i) + speeds[i] * 0.008;
-            if (y > 2.9) y = -2.9;
+            let y = pAttr.getY(i) + speeds[i] * 0.009;
+            if (y > 3.0) y = -3.0;
+            const x = pAttr.getX(i) + Math.sin(elapsed * 0.9 + i) * 0.0012;
             pAttr.setY(i, y);
+            pAttr.setX(i, x);
           }
           pAttr.needsUpdate = true;
         } else {
-          leafGroup.rotation.y = 0.35;
-          leafGroup.position.y = 0.22;
+          heroLeaf.rotation.y = 0.35;
+          heroLeaf.position.y = 0.24;
         }
 
         renderer!.render(scene, camera);
@@ -309,9 +411,10 @@ export function ThreeTobaccoLeafCanvas({
 
       return () => {
         cancelAnimationFrame(rafId);
+        window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('resize', handleResize);
-        particlesGeom.dispose();
-        particlesMat.dispose();
+        geometriesToDispose.forEach((g) => g.dispose());
+        materialsToDispose.forEach((m) => m.dispose());
         particleSprite.dispose();
         leafTexture.dispose();
         renderer?.dispose();
@@ -332,4 +435,3 @@ export function ThreeTobaccoLeafCanvas({
     />
   );
 }
-

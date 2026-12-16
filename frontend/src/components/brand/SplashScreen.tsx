@@ -115,24 +115,24 @@ export function SplashScreen({
         />
       ) : null}
 
-      {/* Top Bar: Subtle Badge + Accessible Skip Animation Control */}
+      {/* Top Bar: Subtle Badge + Accessible Enter ERP / Skip Control */}
       <div className="relative z-20 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between">
         <motion.div
           initial={prefersReduced ? false : { opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.15 }}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-[#C5A46D]/30 text-[11px] font-semibold tracking-wider uppercase text-[#F7E8C8]/85 backdrop-blur-md"
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/5 border border-[#C5A46D]/35 text-[11px] font-semibold tracking-wider uppercase text-[#F7E8C8]/90 backdrop-blur-md shadow-sm"
         >
           <Sparkles className="w-3.5 h-3.5 text-[#D4AF5A]" />
-          <span>Heritage Leaf ERP</span>
+          <span>Tobacco Agro ERP • 3D Welcome</span>
         </motion.div>
 
         <button
           type="button"
           onClick={triggerExit}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-[#F7E8C8] bg-[#0B2B20]/80 hover:bg-[#176B45]/90 border border-[#C5A46D]/45 hover:border-[#EED089] shadow-[0_8px_22px_-6px_rgba(0,0,0,0.5)] transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#D4AF5A]"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-[#F7E8C8] bg-[#0B2B20]/85 hover:bg-[#176B45]/95 border border-[#C5A46D]/50 hover:border-[#EED089] shadow-[0_8px_22px_-6px_rgba(0,0,0,0.55)] hover:scale-[1.03] active:scale-95 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#D4AF5A]"
         >
-          <span>Skip Animation</span>
+          <span>Enter ERP</span>
           <ArrowRight className="w-3.5 h-3.5 text-[#D4AF5A]" />
         </button>
       </div>
@@ -153,16 +153,17 @@ export function SplashScreen({
         )}
 
         <motion.div
-          initial={prefersReduced ? false : { opacity: 0, y: 20, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.75, delay: prefersReduced ? 0.1 : 1.05, ease: [0.22, 1, 0.36, 1] }}
+          initial={prefersReduced ? false : { opacity: 0, y: 24, rotateX: 16, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
+          transition={{ duration: 0.85, delay: prefersReduced ? 0.1 : 0.95, ease: [0.22, 1, 0.36, 1] }}
+          style={{ perspective: 900 }}
           className="relative"
         >
           <h1
-            className="text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-[0.18em] uppercase text-transparent bg-clip-text drop-shadow-[0_4px_24px_rgba(212,175,90,0.45)]"
+            className="jv-gradient-text text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-[0.18em] uppercase text-transparent bg-clip-text drop-shadow-[0_4px_26px_rgba(212,175,90,0.48)]"
             style={{
               backgroundImage:
-                'linear-gradient(120deg, #C59B43 0%, #FFF1C2 42%, #D4AF5A 68%, #9D7628 100%)',
+                'linear-gradient(120deg, #C59B43 0%, #FFF4CE 35%, #E4BE67 65%, #9D7628 100%)',
             }}
           >
             J&amp;V AGRO INDUSTRIES
@@ -172,18 +173,27 @@ export function SplashScreen({
           <motion.div
             initial={prefersReduced ? false : { scaleX: 0, opacity: 0 }}
             animate={{ scaleX: 1, opacity: 1 }}
-            transition={{ duration: 0.65, delay: prefersReduced ? 0.15 : 1.45, ease: 'easeOut' }}
-            className="mx-auto mt-3.5 mb-3 h-[1.5px] w-44 sm:w-64 origin-center bg-gradient-to-r from-transparent via-[#E6C574] to-transparent"
+            transition={{ duration: 0.65, delay: prefersReduced ? 0.15 : 1.35, ease: 'easeOut' }}
+            className="mx-auto mt-3.5 mb-3 h-[1.5px] w-48 sm:w-72 origin-center bg-gradient-to-r from-transparent via-[#E6C574] to-transparent"
           />
         </motion.div>
 
         <motion.p
           initial={prefersReduced ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.65, delay: prefersReduced ? 0.2 : 1.75, ease: 'easeOut' }}
-          className="text-sm sm:text-lg font-medium tracking-[0.26em] uppercase text-[#F7E8C8]/90 drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)]"
+          transition={{ duration: 0.65, delay: prefersReduced ? 0.2 : 1.65, ease: 'easeOut' }}
+          className="text-sm sm:text-lg font-medium tracking-[0.26em] uppercase text-[#F7E8C8]/95 drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)]"
         >
           &ldquo;From Farm to Future&rdquo;
+        </motion.p>
+
+        <motion.p
+          initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, delay: prefersReduced ? 0.25 : 1.95, ease: 'easeOut' }}
+          className="mt-2.5 text-[11px] sm:text-xs font-medium tracking-[0.2em] uppercase text-[#9AD3B3]/80"
+        >
+          Procurement • Inventory • Workforce • Processing • Sales
         </motion.p>
       </div>
 
