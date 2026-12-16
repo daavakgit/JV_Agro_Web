@@ -62,7 +62,7 @@ async function runTests() {
 
   // Verify auto-created batch
   const allBatches = await inventoryService.getAll();
-  const testBatch = allBatches.find((b) => b.purchaseId === testPurchase.id);
+  const testBatch = allBatches.find((b) => b.id === testPurchase.batchId || b.purchaseId === testPurchase.id);
   assert(testBatch, 'Inventory batch must be created automatically for purchase');
   assert.strictEqual(testBatch.currentQuantity, 200, 'Batch initial current stock must be 200 Kg');
 
@@ -357,8 +357,8 @@ async function runTests() {
   });
 
   const avail = await processingService.getAvailableSourceBatches();
-  const srcB1 = avail.find((b) => b.purchaseId === pp1.id)!;
-  const srcB2 = avail.find((b) => b.purchaseId === pp2.id)!;
+  const srcB1 = avail.find((b) => b.id === pp1.batchId || b.purchaseId === pp1.id)!;
+  const srcB2 = avail.find((b) => b.id === pp2.batchId || b.purchaseId === pp2.id)!;
   assert(srcB1 && srcB2, 'Both farmer purchase batches must appear in available sources');
 
   // Partial allocation (350/600 from B1) + full allocation (400/400 from B2)
@@ -974,7 +974,7 @@ async function runTests() {
 
   // B) Allocate linked batch to a Processing Batch -> creates BatchToProcessingBatchItem relation
   const linkedAvail = await processingService.getAvailableSourceBatches();
-  const linkedSrcBatch = linkedAvail.find((b) => b.purchaseId === linkedPur.id)!;
+  const linkedSrcBatch = linkedAvail.find((b) => b.id === linkedPur.batchId || b.purchaseId === linkedPur.id)!;
   assert(linkedSrcBatch, 'Linked batch must be available before archiving');
 
   const testPb = await processingService.createProcessingBatch({
@@ -1281,7 +1281,7 @@ async function runTests() {
     ratePerUnit: 100,
   });
   const inv15All = await inventoryService.getAll();
-  const batch15 = inv15All.find((b) => b.purchaseId === p15.id)!;
+  const batch15 = inv15All.find((b) => b.id === p15.batchId || b.purchaseId === p15.id)!;
   assert(batch15, 'Batch must exist for muttai sale test');
 
   // Record Muttai sale: 4 muttai (75 + 80 + 72.5 + 77.5 = 305 Kg @ ₹120 = ₹36,600), partial ₹20,000 paid
@@ -1464,18 +1464,20 @@ async function runTests() {
   await workerService.delete(w16B.id);
   console.log('✅ Test 16 Passed: Worker login credentials, password reset, deactivation & ownership isolation verified.');
 
-  // TEST 17: Individual Muttai-wise Purchase Creation, Spoofed Total Override, Edit Recalculation & Delete
+  // TEST 17: Individual Muttai-wise Purchase Creation + 2 kg Cloth Tare Per Muttai, Spoofed Total Override, Edit Recalculation & Delete
   const farmer17 = await farmerService.create({
     name: 'QA Muttai Purchase Farmer',
     phone: '+91 90000 00017',
     village: 'MuttaiVillage',
   });
 
-  // Client passes spoofed tobaccoQuantity=999; backend MUST ignore it and calculate 45 + 48 + 42 + 50 = 185 kg
+  // Client passes spoofed tobaccoQuantity=999; backend MUST deduct 2 kg cloth per muttai:
+  // Gross: 45 + 48 + 42 + 50 = 185 kg, Cloth Deduction: 4 * 2 = 8 kg, Net: 177 kg
   const muttaiPur = await purchaseService.create({
     farmerId: farmer17.id,
     purchaseDate: '2026-12-14',
     muttaiWeights: [45, 48, 42, 50],
+    clothWeightPerMuttai: 2,
     tobaccoQuantity: 999,
     quantityUnit: 'Kg',
     ratePerUnit: 145,
@@ -1487,47 +1489,390 @@ async function runTests() {
   });
 
   assert.strictEqual(muttaiPur.muttaiCount, 4, 'Total Muttai Count must equal 4');
-  assert.strictEqual(muttaiPur.tobaccoQuantity, 185, 'Total Tobacco Quantity must equal 185 kg (ignoring spoofed total)');
-  assert.strictEqual(muttaiPur.purchaseAmount, 26825, 'Farmer Leaf Cost must equal 185 * 145 = 26825');
-  assert.strictEqual(muttaiPur.totalPurchaseCost, 27975, 'Overall cost must equal 26825 + 600 + 400 + 150 = 27975');
-  assert.strictEqual(muttaiPur.remainingPayment, 16825, 'Farmer Balance Due must equal 26825 - 10000 = 16825');
+  assert.strictEqual(muttaiPur.grossWeight, 185, 'Gross Weight must equal 185 kg');
+  assert.strictEqual(muttaiPur.clothWeightPerMuttai, 2, 'Cloth weight per muttai must equal 2 kg');
+  assert.strictEqual(muttaiPur.totalClothDeduction, 8, 'Total Cloth Deduction must equal 4 * 2 = 8 kg');
+  assert.strictEqual(muttaiPur.tobaccoQuantity, 177, 'Net Tobacco Weight must equal 177 kg (ignoring spoofed total)');
+  assert.strictEqual(muttaiPur.purchaseAmount, 25665, 'Farmer Leaf Cost must equal 177 * 145 = 25665');
+  assert.strictEqual(muttaiPur.totalPurchaseCost, 26815, 'Overall cost must equal 25665 + 600 + 400 + 150 = 26815');
+  assert.strictEqual(muttaiPur.remainingPayment, 15665, 'Farmer Balance Due must equal 25665 - 10000 = 15665');
 
   const muttaiPurDetail = await purchaseService.getById(muttaiPur.id);
   assert(muttaiPurDetail && muttaiPurDetail.muttaiItems.length === 4, 'All 4 muttai items must persist');
   assert.deepStrictEqual(
-    muttaiPurDetail.muttaiItems.map((m: any) => ({ muttaiNo: m.muttaiNo, weightKg: m.weightKg })),
+    muttaiPurDetail.muttaiItems.map((m: any) => ({
+      muttaiNo: m.muttaiNo,
+      grossWeightKg: m.grossWeightKg,
+      clothWeightKg: m.clothWeightKg,
+      netWeightKg: m.netWeightKg,
+    })),
     [
-      { muttaiNo: 1, weightKg: 45 },
-      { muttaiNo: 2, weightKg: 48 },
-      { muttaiNo: 3, weightKg: 42 },
-      { muttaiNo: 4, weightKg: 50 },
+      { muttaiNo: 1, grossWeightKg: 45, clothWeightKg: 2, netWeightKg: 43 },
+      { muttaiNo: 2, grossWeightKg: 48, clothWeightKg: 2, netWeightKg: 46 },
+      { muttaiNo: 3, grossWeightKg: 42, clothWeightKg: 2, netWeightKg: 40 },
+      { muttaiNo: 4, grossWeightKg: 50, clothWeightKg: 2, netWeightKg: 48 },
     ],
-    'Individual muttai weights must match sequence and weights'
+    'Individual muttai gross, cloth, and net weights must match'
   );
   const muttaiBatches = await inventoryService.getAll();
-  const createdMuttaiBatch = muttaiBatches.find((b: any) => b.purchaseId === muttaiPur.id);
+  const createdMuttaiBatch = muttaiBatches.find((b: any) => b.id === muttaiPur.batchId || b.purchaseId === muttaiPur.id);
   assert(createdMuttaiBatch, 'Linked Inventory Batch must be created automatically');
-  assert.strictEqual(createdMuttaiBatch.initialQuantity, 185, 'Batch initial quantity must equal 185 kg');
-  assert.strictEqual(createdMuttaiBatch.currentQuantity, 185, 'Batch current quantity must equal 185 kg');
+  assert.strictEqual(createdMuttaiBatch.initialQuantity, 177, 'Batch initial quantity must equal Net Tobacco Weight 177 kg');
+  assert.strictEqual(createdMuttaiBatch.currentQuantity, 177, 'Batch current quantity must equal Net Tobacco Weight 177 kg');
 
-  // Edit muttai weights -> totals and batch quantities recalculate atomically
+  // Edit muttai gross weights + configurable cloth tare (1.5 kg/muttai): [51.5, 51.5] -> gross 103, cloth 3, net 100
   const updatedMuttaiPur = await purchaseService.update(muttaiPur.id, {
-    muttaiWeights: [{ weightKg: 50.5 }, { weightKg: 49.5 }],
+    muttaiWeights: [{ grossWeightKg: 51.5 }, { grossWeightKg: 51.5 }],
+    clothWeightPerMuttai: 1.5,
     ratePerUnit: 150,
   });
   assert.strictEqual(updatedMuttaiPur.muttaiCount, 2, 'Updated muttai count must equal 2');
-  assert.strictEqual(updatedMuttaiPur.tobaccoQuantity, 100, 'Updated total quantity must equal 100 kg');
+  assert.strictEqual(updatedMuttaiPur.grossWeight, 103, 'Updated gross weight must equal 103 kg');
+  assert.strictEqual(updatedMuttaiPur.totalClothDeduction, 3, 'Updated cloth deduction must equal 3 kg');
+  assert.strictEqual(updatedMuttaiPur.tobaccoQuantity, 100, 'Updated net tobacco quantity must equal 100 kg');
   assert.strictEqual(updatedMuttaiPur.purchaseAmount, 15000, 'Updated Farmer Leaf Cost must equal 15000');
 
-  const updatedBatchCheck = (await inventoryService.getAll()).find((b: any) => b.purchaseId === muttaiPur.id);
-  assert.strictEqual(updatedBatchCheck?.currentQuantity, 100, 'Linked batch stock must update to 100 kg');
+  const updatedBatchCheck = (await inventoryService.getAll()).find((b: any) => b.id === muttaiPur.batchId || b.purchaseId === muttaiPur.id);
+  assert.strictEqual(updatedBatchCheck?.currentQuantity, 100, 'Linked batch stock must update to net weight 100 kg');
 
   // Cleanup Test 17
   await purchaseService.delete(muttaiPur.id);
   await farmerService.delete(farmer17.id);
-  console.log('✅ Test 17 Passed: Individual Muttai purchase creation, backend independent calculation, batch sync, edit & delete verified.');
+  console.log('✅ Test 17 Passed: Individual Muttai purchase + 2 kg cloth tare deduction, backend calculation, batch sync, edit & delete verified.');
 
-  console.log('\n🎉 ALL 17 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
+  // TEST 18: End-to-End Shared Batch Lifecycle
+  // Farmer Purchases -> Shared Batch -> Processing Work Logs -> Inventory -> Multiple Sales -> Expenses -> Report -> Manual Admin Completion
+  const f18A = await farmerService.create({ name: 'QA Batch Farmer A', phone: '+91 90000 00181', village: 'BatchVil1' });
+  const f18B = await farmerService.create({ name: 'QA Batch Farmer B', phone: '+91 90000 00182', village: 'BatchVil2' });
+  const w18 = await workerService.create({
+    name: 'QA Batch Processor',
+    phone: '+91 90000 00183',
+    workerType: 'MALE',
+    wageCalculationType: 'PUDI_COUNT',
+    defaultRate: 6,
+  });
+
+  // 1. Purchase A creates a new Shared Batch (gross [62, 62] - 2kg/muttai = 120 kg net)
+  const pur18A = await purchaseService.create({
+    farmerId: f18A.id,
+    purchaseDate: '2026-12-16',
+    clothWeightPerMuttai: 2,
+    muttaiWeights: [62, 62],
+    ratePerUnit: 140,
+    amountPaid: 10000,
+    warehouseLocation: 'Warehouse-Shared',
+  });
+  const sharedBatchId = pur18A.batchId!;
+  assert(sharedBatchId, 'Purchase A must link to a Shared Batch ID');
+
+  // 2. Purchase B attaches to the SAME Shared Batch (gross [82] - 2kg = 80 kg net -> Shared total 200 kg)
+  const pur18B = await purchaseService.create({
+    farmerId: f18B.id,
+    batchId: sharedBatchId,
+    purchaseDate: '2026-12-16',
+    clothWeightPerMuttai: 2,
+    muttaiWeights: [82],
+    ratePerUnit: 150,
+    amountPaid: 12000,
+  });
+  assert.strictEqual(pur18B.batchId, sharedBatchId, 'Purchase B must share exact same Batch ID');
+
+  const batchAfterPurchases = await inventoryService.getById(sharedBatchId);
+  assert(batchAfterPurchases && batchAfterPurchases.linkedPurchases.length === 2, 'Shared Batch must trace both farmer purchases');
+  assert.strictEqual(batchAfterPurchases.initialQuantity, 200, 'Combined initial quantity must equal 120 + 80 = 200 kg');
+  assert.strictEqual(batchAfterPurchases.currentQuantity, 200, 'Combined stock must equal 200 kg');
+
+  // 3. Log Processing Work Log linked to Shared Batch
+  const procLog18 = await processingService.createStageWorkerLog({
+    processingStage: 'Urikkaradhu',
+    processingDate: '2026-12-16',
+    workerId: w18.id,
+    unitsCount: 50,
+    rateApplied: 6,
+    batchId: sharedBatchId,
+    notes: 'Shared batch sorting',
+  });
+  assert.strictEqual(procLog18.batchId, sharedBatchId, 'Processing work log must record Shared Batch ID');
+
+  // 4. Multiple Muttai Sales from same Shared Batch (Sale 1: 70 kg, Sale 2: 130 kg -> stock 0, MUST NOT auto-complete!)
+  const sale18_1 = await saleService.create({
+    saleDate: '2026-12-16',
+    batchId: sharedBatchId,
+    customerName: 'QA Batch Buyer 1',
+    muttaiWeights: [35, 35],
+    ratePerUnit: 200,
+    amountReceived: 14000,
+    paymentStatus: 'PAID',
+    paymentMethod: 'CASH',
+  });
+  const sale18_2 = await saleService.create({
+    saleDate: '2026-12-16',
+    batchId: sharedBatchId,
+    customerName: 'QA Batch Buyer 2',
+    muttaiWeights: [65, 65],
+    ratePerUnit: 210,
+    amountReceived: 27300,
+    paymentStatus: 'PAID',
+    paymentMethod: 'UPI',
+  });
+
+  const batchBeforeComplete = await inventoryService.getById(sharedBatchId);
+  assert.strictEqual(batchBeforeComplete?.currentQuantity, 0, 'Two partial sales must reduce batch stock to 0');
+  assert.strictEqual(Boolean(batchBeforeComplete?.isCompleted), false, 'Batch MUST NOT auto-complete when sales reach 0');
+
+  // 5. Direct Expense linked to Shared Batch
+  const { expenseService: expSvc18 } = await import('../services/expense.service.js');
+  const exp18 = await expSvc18.create({
+    expenseDate: '2026-12-16',
+    category: 'Packaging Material',
+    amount: 500,
+    description: 'QA Shared Batch gunny bags',
+    batchId: sharedBatchId,
+  });
+  assert.strictEqual(exp18.batchId, sharedBatchId);
+
+  // 6. Batch Report Traceability
+  const batchReport18 = await reportService.getBatchReport();
+  const row18 = batchReport18.batches.find((r: any) => r.id === sharedBatchId);
+  assert(row18, 'Batch report must include Shared Batch row');
+  assert.strictEqual(row18.purchaseCount, 2);
+  assert.strictEqual(row18.salesCount, 2);
+  assert.strictEqual(row18.processingLogsCount, 1);
+  assert.strictEqual(row18.directExpensesCost, 500);
+  assert.strictEqual(row18.isCompleted, false);
+
+  // 7. Manual Admin "Mark Batch as Complete"
+  const completed18 = await inventoryService.completeBatch(sharedBatchId, {
+    completionNotes: 'Verified end-to-end QA reconciliation',
+    recordedBy: 'QA Admin',
+  });
+  assert.strictEqual(completed18.isCompleted, true, 'Manual Mark Complete must set isCompleted = true');
+  assert.strictEqual(completed18.processingStatus, 'Completed');
+
+  // Verify completed batch blocks new purchases & sales
+  let blockedNewPurchase = false;
+  try {
+    await purchaseService.create({
+      farmerId: f18A.id,
+      batchId: sharedBatchId,
+      purchaseDate: '2026-12-16',
+      muttaiWeights: [20],
+      ratePerUnit: 140,
+    });
+  } catch {
+    blockedNewPurchase = true;
+  }
+  assert.strictEqual(blockedNewPurchase, true, 'Completed batch must block attaching new purchases');
+
+  // Cleanup Test 18 safely (reverting test fixtures directly in cleanup)
+  await saleService.delete(sale18_2.id);
+  await saleService.delete(sale18_1.id);
+  await expSvc18.delete(exp18.id);
+  await processingService.deleteStageWorkerLog(procLog18.id);
+  if (dbMgr.isUsingPrisma()) {
+    await prismaClient.purchaseMuttaiItem.deleteMany({ where: { purchaseId: { in: [pur18A.id, pur18B.id] } } });
+    await prismaClient.expense.deleteMany({ where: { sourceReferenceId: { in: [pur18A.id, pur18B.id] } } });
+    await prismaClient.purchase.deleteMany({ where: { id: { in: [pur18A.id, pur18B.id] } } });
+    await prismaClient.batchEvent.deleteMany({ where: { batchId: sharedBatchId } });
+    await prismaClient.batch.delete({ where: { id: sharedBatchId } });
+  } else {
+    const rawS = dbMgr.getRawStore();
+    rawS.purchaseMuttaiItems = rawS.purchaseMuttaiItems.filter((m) => m.purchaseId !== pur18A.id && m.purchaseId !== pur18B.id);
+    rawS.expenses = rawS.expenses.filter((e) => e.sourceReferenceId !== pur18A.id && e.sourceReferenceId !== pur18B.id);
+    rawS.purchases = rawS.purchases.filter((p) => p.id !== pur18A.id && p.id !== pur18B.id);
+    rawS.batchEvents = rawS.batchEvents.filter((e) => e.batchId !== sharedBatchId);
+    rawS.batches = rawS.batches.filter((b) => b.id !== sharedBatchId);
+    dbMgr.persist();
+  }
+  await workerService.delete(w18.id);
+  await farmerService.delete(f18B.id);
+  await farmerService.delete(f18A.id);
+  console.log('✅ Test 18 Passed: End-to-End Shared Batch lifecycle (2 Farmer Purchases -> Processing -> Inventory -> 2 Sales -> Expense -> Report -> Manual Completion) verified.');
+
+  // ------------------------------------------------------------------
+  // Test 19: Cascade Farmer Deletion & Force Purchase Deletion
+  // ------------------------------------------------------------------
+  const delFarmerA = await farmerService.create({
+    name: 'QA Delete Shared Farmer A',
+    phone: '+91 90000 19191',
+    village: 'DeleteVille',
+  });
+  const delFarmerB = await farmerService.create({
+    name: 'QA Delete Shared Farmer B',
+    phone: '+91 90000 19192',
+    village: 'DeleteVille',
+  });
+  const delPurA = await purchaseService.create({
+    farmerId: delFarmerA.id,
+    purchaseDate: '2026-12-12',
+    muttaiWeights: [{ weightKg: 52 }],
+    clothWeightPerMuttai: 2,
+    ratePerUnit: 120,
+    truckRent: 300,
+    amountPaid: 1000,
+  });
+  const delPurB = await purchaseService.create({
+    farmerId: delFarmerB.id,
+    batchId: delPurA.batchId!,
+    purchaseDate: '2026-12-12',
+    muttaiWeights: [{ weightKg: 62 }],
+    clothWeightPerMuttai: 2,
+    ratePerUnit: 130,
+    amountPaid: 2000,
+  });
+  // Create a sale against this shared batch so force delete + farmer cascade with linked records is exercised
+  const delSale = await saleService.create({
+    saleDate: '2026-12-12',
+    batchId: delPurA.batchId!,
+    customerName: 'QA Delete Buyer',
+    ratePerUnit: 200,
+    muttaiWeights: [40],
+    amountPaid: 8000,
+    paymentStatus: 'PAID',
+    paymentMethod: 'CASH',
+  });
+
+  // 19A) Force-deleting delPurA must adjust shared batch quantity and reassign Batch.purchaseId cleanly
+  await purchaseService.delete(delPurA.id, { force: true });
+  const checkPurAGone = await purchaseService.getById(delPurA.id);
+  assert.strictEqual(checkPurAGone, null, 'Force-deleted purchase A must be removed');
+  const sharedAfterA = await inventoryService.getById(delPurA.batchId!);
+  assert(sharedAfterA, 'Shared batch must still exist for Farmer B purchase');
+  assert.strictEqual(sharedAfterA!.initialQuantity, 60, 'Shared batch initialQuantity must drop to 60 Kg');
+
+  // 19B) Deleting Farmer B (with remaining purchase linked to batch + sale) must cascade cleanly
+  await farmerService.delete(delFarmerB.id);
+  const checkFarmerBGone = await farmerService.getById(delFarmerB.id);
+  assert.strictEqual(checkFarmerBGone, null, 'Deleted farmer B must not exist');
+  const checkPurBGone = await purchaseService.getById(delPurB.id);
+  assert.strictEqual(checkPurBGone, null, 'Cascade-deleted purchase B must not exist');
+  const checkSoleBatchGone = await inventoryService.getById(delPurA.batchId!);
+  assert.strictEqual(checkSoleBatchGone, null, 'Now-empty batch must be cleaned up cleanly');
+
+  // Cleanup Farmer A and historical test sale
+  await saleService.delete(delSale.id);
+  await farmerService.delete(delFarmerA.id);
+  console.log('✅ Test 19 Passed: Force Purchase Deletion & Cascade Farmer Deletion (with shared batch & linked sale) verified.');
+
+  // ------------------------------------------------------------------
+  // Test 20: Expense Individual Delete & Bulk Select-All Delete + Numbering
+  // ------------------------------------------------------------------
+  const { expenseService: expSvc20 } = await import('../services/expense.service.js');
+  const exp20_1 = await expSvc20.create({
+    expenseDate: '2026-12-16',
+    category: 'Warehouse Expenses',
+    amount: 100,
+    description: 'QA Expense 1',
+  });
+  const exp20_2 = await expSvc20.create({
+    expenseDate: '2026-12-16',
+    category: 'Warehouse Expenses',
+    amount: 200,
+    description: 'QA Expense 2',
+  });
+  const exp20_3 = await expSvc20.create({
+    expenseDate: '2026-12-16',
+    category: 'Warehouse Expenses',
+    amount: 300,
+    description: 'QA Expense 3',
+  });
+  await expSvc20.delete(exp20_1.id);
+  const exp20_4 = await expSvc20.create({
+    expenseDate: '2026-12-16',
+    category: 'Warehouse Expenses',
+    amount: 400,
+    description: 'QA Expense 4 after single delete (must not collide)',
+  });
+  assert.notStrictEqual(
+    exp20_4.expenseNumber,
+    exp20_3.expenseNumber,
+    'Expense numbering after deletion must increment past max sequence without collision'
+  );
+  const bulkRes20 = await expSvc20.deleteMany([exp20_2.id, exp20_3.id, exp20_4.id]);
+  assert.strictEqual(bulkRes20.deletedCount, 3, 'Bulk delete must delete all 3 selected expenses');
+  assert.strictEqual(await expSvc20.getById(exp20_2.id), null);
+  assert.strictEqual(await expSvc20.getById(exp20_3.id), null);
+  assert.strictEqual(await expSvc20.getById(exp20_4.id), null);
+  console.log('✅ Test 20 Passed: Expense Individual Delete, Bulk Delete & Sequence Safety verified.');
+
+  // ------------------------------------------------------------------
+  // Test 21: Deleting Stock/Purchase Cleans Linked ProcessingBatch & Resets Inventory Summary
+  // ------------------------------------------------------------------
+  const stFarmer = await farmerService.create({
+    name: 'QA Orphan Stock Farmer',
+    phone: '+91 90000 21212',
+    village: 'StockVille',
+  });
+  const stPur = await purchaseService.create({
+    farmerId: stFarmer.id,
+    purchaseDate: '2026-12-16',
+    muttaiWeights: [{ weightKg: 102 }],
+    clothWeightPerMuttai: 2,
+    ratePerUnit: 120,
+  });
+  const beforeAllocSummary = await inventoryService.getInventorySummary();
+  const stPb = await processingService.createProcessingBatch({
+    items: [{ sourceBatchId: stPur.batchId!, allocatedQuantity: 60 }],
+    notes: 'QA Test 21 orphan check',
+  });
+  assert(stPb, 'ProcessingBatch must be created');
+  await purchaseService.delete(stPur.id, { force: true });
+  await farmerService.delete(stFarmer.id);
+  const afterDeleteSummary = await inventoryService.getInventorySummary();
+  assert.strictEqual(
+    afterDeleteSummary.inProcessingStock,
+    beforeAllocSummary.inProcessingStock,
+    'Deleting stock purchase must remove allocated processing batch stock and prevent phantom inventory'
+  );
+  console.log('✅ Test 21 Passed: Deleting stock cleans orphaned ProcessingBatch and resets Total Current Stock.');
+
+  // ------------------------------------------------------------------
+  // Test 22: Separate Raasi & Kurusu Muttai Classification and Summaries
+  // ------------------------------------------------------------------
+  const rkFarmer = await farmerService.create({
+    name: 'QA Raasi Kurusu Farmer',
+    phone: '+91 90000 22222',
+    village: 'GradeVille',
+  });
+  const rkPur = await purchaseService.create({
+    farmerId: rkFarmer.id,
+    purchaseDate: '2026-12-16',
+    clothWeightPerMuttai: 2,
+    muttaiWeights: [
+      { muttaiType: 'RAASI', grossWeightKg: 52 },  // 50 net
+      { muttaiType: 'RAASI', grossWeightKg: 48 },  // 46 net
+      { muttaiType: 'RAASI', grossWeightKg: 42 },  // 40 net -> Raasi net = 136
+      { muttaiType: 'KURUSU', grossWeightKg: 35 }, // 33 net
+      { muttaiType: 'KURUSU', grossWeightKg: 32 }, // 30 net -> Kurusu net = 63
+    ],
+    raasiRatePerUnit: 150,
+    kurusuRatePerUnit: 100,
+  });
+  const rkFetched = await purchaseService.getById(rkPur.id);
+  assert.strictEqual(rkFetched!.raasiMuttaiCount, 3, 'Raasi count must be 3');
+  assert.strictEqual(rkFetched!.raasiNetWeightKg, 136, 'Raasi net weight must be 136 kg');
+  assert.strictEqual(rkFetched!.kurusuMuttaiCount, 2, 'Kurusu count must be 2');
+  assert.strictEqual(rkFetched!.kurusuNetWeightKg, 63, 'Kurusu net weight must be 63 kg');
+  assert.strictEqual(rkFetched!.muttaiCount, 5, 'Total muttai count must be 3 + 2 = 5');
+  assert.strictEqual(rkFetched!.tobaccoQuantity, 199, 'Total net weight must be 136 + 63 = 199 kg');
+  assert.strictEqual(rkFetched!.totalClothDeduction, 10, 'Total cloth deduction must be 5 * 2 = 10 kg');
+  assert.strictEqual(rkFetched!.raasiAmount, 136 * 150, 'Raasi amount must equal 136 * 150 = 20400');
+  assert.strictEqual(rkFetched!.kurusuAmount, 63 * 100, 'Kurusu amount must equal 63 * 100 = 6300');
+  assert.strictEqual(rkFetched!.purchaseAmount, 26700, 'Total leaf cost must equal 20400 + 6300 = 26700');
+
+  // Updating clothWeightPerMuttai must preserve muttaiType + separate Raasi/Kurusu rates and recalculate
+  const rkUpdated = await purchaseService.update(rkPur.id, { clothWeightPerMuttai: 1.5 });
+  assert.strictEqual(rkUpdated!.raasiMuttaiCount, 3, 'Raasi count must remain 3');
+  assert.strictEqual(rkUpdated!.raasiNetWeightKg, 137.5, 'Raasi net weight must update to 137.5 kg');
+  assert.strictEqual(rkUpdated!.kurusuMuttaiCount, 2, 'Kurusu count must remain 2');
+  assert.strictEqual(rkUpdated!.kurusuNetWeightKg, 64, 'Kurusu net weight must update to 64 kg');
+  assert.strictEqual(rkUpdated!.tobaccoQuantity, 201.5, 'Total net weight must equal 137.5 + 64 = 201.5 kg');
+  assert.strictEqual(rkUpdated!.purchaseAmount, 137.5 * 150 + 64 * 100, 'Updated leaf cost must keep separate Raasi & Kurusu rates');
+
+  await farmerService.delete(rkFarmer.id);
+  console.log('✅ Test 22 Passed: Separate Raasi & Kurusu Muttai counts, net weights, persistence & edit recalculation verified.');
+
+  console.log('\n🎉 ALL 22 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
 }
 
 runTests()

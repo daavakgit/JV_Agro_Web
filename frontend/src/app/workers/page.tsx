@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
@@ -19,6 +19,7 @@ import {
   Badge,
   StatCard,
   PaymentStatusBadge,
+  TablePagination,
 } from '@/components/ui';
 import {
   Plus,
@@ -75,6 +76,8 @@ const RATE_CALCULATION_LABELS: Record<RateCalculationType, string> = {
   CUSTOM: 'Custom',
 };
 
+const WORKERS_PAGE_SIZE = 10;
+
 const DATE_PRESETS: { value: DatePreset; label: string }[] = [
   { value: 'ALL', label: 'All Time' },
   { value: 'TODAY', label: 'Today' },
@@ -89,10 +92,13 @@ export default function WorkersPage() {
   const [workers, setWorkers] = useState<any[]>([]);
   const [salarySummary, setSalarySummary] = useState<any>(null);
   const [workTypes, setWorkTypes] = useState<WorkTypeItem[]>([]);
+  const [openBatches, setOpenBatches] = useState<any[]>([]);
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [workerPage, setWorkerPage] = useState(1);
+  const [workerPageDir, setWorkerPageDir] = useState<'next' | 'prev'>('next');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -131,12 +137,15 @@ export default function WorkersPage() {
 
   // Work Log Modal
   const [logModal, setLogModal] = useState<any>(null);
+  const [logSubmitting, setLogSubmitting] = useState(false);
+  const [logError, setLogError] = useState('');
   const [logForm, setLogForm] = useState({
     date: toInputDate(),
     workTypeId: '',
     workType: '',
     unitsCount: '',
     rateApplied: '',
+    batchId: '',
     notes: '',
   });
 
@@ -158,6 +167,7 @@ export default function WorkersPage() {
   // Worker Details Popup / Modal
   const [viewing, setViewing] = useState<any>(null);
   const [viewLoading, setViewLoading] = useState(false);
+  const viewFetchSeqRef = useRef(0);
   const [detailTab, setDetailTab] = useState<'workLogs' | 'additionalInfo'>('workLogs');
   const [detailPreset, setDetailPreset] = useState<DatePreset>('ALL');
   const [detailStart, setDetailStart] = useState('');
@@ -193,11 +203,13 @@ export default function WorkersPage() {
     }
   };
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setLoading(true);
+    }
     try {
       const params: any = {};
-      if (search) params.search = search;
+      if (search.trim()) params.search = search.trim();
       if (typeFilter) params.workerType = typeFilter;
 
       const summaryParams: any = { datePreset: summaryPreset };
@@ -206,16 +218,18 @@ export default function WorkersPage() {
         summaryParams.endDate = summaryEnd;
       }
 
-      const [wRes, sumRes, sRes, wtRes] = await Promise.all([
+      const [wRes, sumRes, sRes, wtRes, batRes] = await Promise.all([
         api.get('/workers', { params }),
         api.get('/workers/salary-summary', { params: summaryParams }),
         api.get('/settings'),
         api.get('/work-types'),
+        api.get('/inventory', { params: { openOnly: true } }).catch(() => ({ data: { data: [] } })),
       ]);
       setWorkers(wRes.data.data || []);
       setSalarySummary(sumRes.data.data || null);
       setSettings(sRes.data.data || null);
       setWorkTypes(wtRes.data.data || []);
+      setOpenBatches(batRes.data?.data || []);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -224,6 +238,7 @@ export default function WorkersPage() {
   };
 
   useEffect(() => {
+    setWorkerPage(1);
     fetchData();
   }, [typeFilter]);
 
@@ -239,6 +254,7 @@ export default function WorkersPage() {
     sDate: string = detailStart,
     eDate: string = detailEnd
   ) => {
+    const reqId = ++viewFetchSeqRef.current;
     setViewLoading(true);
     try {
       const params: any = { datePreset: preset };
@@ -247,11 +263,17 @@ export default function WorkersPage() {
         params.endDate = eDate;
       }
       const res = await api.get(`/workers/${workerId}`, { params });
-      setViewing(res.data.data);
+      if (reqId === viewFetchSeqRef.current) {
+        setViewing(res.data.data);
+      }
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (reqId === viewFetchSeqRef.current) {
+        setError(getErrorMessage(err));
+      }
     } finally {
-      setViewLoading(false);
+      if (reqId === viewFetchSeqRef.current) {
+        setViewLoading(false);
+      }
     }
   };
 
@@ -443,6 +465,7 @@ export default function WorkersPage() {
 
   const openWorkLog = async (w: any) => {
     setError('');
+    setLogError('');
     const latestTypes = workTypes.length > 0 ? workTypes : await fetchWorkTypes();
     const active = latestTypes.filter((wt) => wt.isActive !== false);
     const preferredName = w.workerType === 'MALE' ? 'Pudi Kattudhal' : 'Urikkaradhu';
@@ -465,6 +488,7 @@ export default function WorkersPage() {
           ? '1'
           : '',
       rateApplied: initialRate,
+      batchId: '',
       notes: '',
     });
   };
@@ -488,29 +512,33 @@ export default function WorkersPage() {
 
   const handleSaveWorkLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!logModal) return;
-    setSubmitting(true);
+    if (!logModal || logSubmitting) return;
+    setLogSubmitting(true);
+    setLogError('');
     setError('');
+    const targetWorkerId = logModal.id;
+    const targetWorkerName = logModal.name;
     try {
-      await api.post(`/workers/${logModal.id}/work-log`, {
+      await api.post(`/workers/${targetWorkerId}/work-log`, {
         date: logForm.date,
         workTypeId: logForm.workTypeId || undefined,
         workType: logForm.workType,
         unitsCount: Number(logForm.unitsCount),
         rateApplied: Number(logForm.rateApplied),
+        batchId: logForm.batchId || undefined,
         notes: logForm.notes,
       });
-      setSuccess(`Daily work record logged for ${logModal.name}.`);
-      const targetWorkerId = logModal.id;
       setLogModal(null);
-      await fetchData();
+      setSuccess(`Daily work record logged for ${targetWorkerName}.`);
+      const refreshTasks: Promise<any>[] = [fetchData({ silent: true })];
       if (viewing && viewing.id === targetWorkerId) {
-        await fetchWorkerDetail(targetWorkerId);
+        refreshTasks.push(fetchWorkerDetail(targetWorkerId));
       }
+      await Promise.all(refreshTasks);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setLogError(getErrorMessage(err));
     } finally {
-      setSubmitting(false);
+      setLogSubmitting(false);
     }
   };
 
@@ -663,6 +691,18 @@ export default function WorkersPage() {
 
   const maleSal = salarySummary?.maleSalary || { earned: 0, paid: 0, pending: 0, advanceAdjusted: 0, totalUnits: 0 };
   const femaleSal = salarySummary?.femaleSalary || { earned: 0, paid: 0, pending: 0, advanceAdjusted: 0, totalUnits: 0 };
+
+  const totalWorkerPages = Math.max(1, Math.ceil(workers.length / WORKERS_PAGE_SIZE));
+  const currentWorkerPage = Math.min(workerPage, totalWorkerPages);
+  const paginatedWorkers = workers.slice(
+    (currentWorkerPage - 1) * WORKERS_PAGE_SIZE,
+    currentWorkerPage * WORKERS_PAGE_SIZE
+  );
+
+  const handleWorkerSearch = () => {
+    setWorkerPage(1);
+    fetchData();
+  };
 
   return (
     <AppLayout pageTitle="Workforce & Daily Attendance">
@@ -860,14 +900,17 @@ export default function WorkersPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && fetchData()}
+              onKeyDown={(e) => e.key === 'Enter' && handleWorkerSearch()}
               placeholder="Search worker name or phone..."
               className="w-full pl-10 pr-4 py-2 text-sm border border-[#E5E9E2] rounded-lg focus:outline-none focus:border-[#245C3A]"
             />
           </div>
           <select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            onChange={(e) => {
+              setWorkerPage(1);
+              setTypeFilter(e.target.value);
+            }}
             className="px-3.5 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
           >
             <option value="">All Categories</option>
@@ -875,7 +918,7 @@ export default function WorkersPage() {
             <option value="FEMALE">Female Workers</option>
             <option value="OTHER">Other</option>
           </select>
-          <Button variant="secondary" onClick={fetchData}>
+          <Button variant="secondary" onClick={handleWorkerSearch}>
             Search
           </Button>
         </div>
@@ -896,6 +939,7 @@ export default function WorkersPage() {
             }
           />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
@@ -906,8 +950,13 @@ export default function WorkersPage() {
                   <th className="text-right px-6 py-3.5 font-semibold">Advance History &amp; Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E9E2]">
-                {workers.map((w) => (
+              <tbody
+                key={`workers-page-${currentWorkerPage}`}
+                className={`divide-y divide-[#E5E9E2] ${
+                  workerPageDir === 'next' ? 'jv-page-next' : 'jv-page-prev'
+                }`}
+              >
+                {paginatedWorkers.map((w) => (
                   <tr
                     key={w.id}
                     onClick={() => openWorkerModal(w.id)}
@@ -962,6 +1011,17 @@ export default function WorkersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={currentWorkerPage}
+            totalItems={workers.length}
+            pageSize={WORKERS_PAGE_SIZE}
+            itemLabel="workers"
+            onPageChange={(nextPage, direction) => {
+              setWorkerPageDir(direction);
+              setWorkerPage(nextPage);
+            }}
+          />
+          </>
         )}
       </Card>
 
@@ -1204,7 +1264,12 @@ export default function WorkersPage() {
                               {formatDate(l.date)}
                             </td>
                             <td className="px-3.5 py-2.5 font-medium text-[#245C3A]">
-                              {l.workType}
+                              <span>{l.workType}</span>
+                              {l.batchNumber && (
+                                <span className="ml-2 inline-flex px-1.5 py-0.5 rounded bg-[#E8EFE9] text-[#176B45] font-mono text-[10px] font-bold">
+                                  {l.batchNumber}
+                                </span>
+                              )}
                             </td>
                             <td className="px-3.5 py-2.5 text-right font-medium">
                               {formatNumber(l.unitsCount)}
@@ -1732,7 +1797,9 @@ export default function WorkersPage() {
       {/* Log Daily Work / Attendance Modal */}
       <Modal
         isOpen={!!logModal}
-        onClose={() => setLogModal(null)}
+        onClose={() => {
+          if (!logSubmitting) setLogModal(null);
+        }}
         title={`Log Work – ${logModal?.name || ''}`}
         subtitle={
           logModal?.wageCalculationType === 'PUDI_COUNT'
@@ -1743,7 +1810,9 @@ export default function WorkersPage() {
       >
         {logModal && (
           <form onSubmit={handleSaveWorkLog} className="space-y-4">
-            {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
+            {logError && (
+              <AlertBanner type="error" message={logError} onDismiss={() => setLogError('')} />
+            )}
             <Input
               label="Work Date"
               type="date"
@@ -1847,6 +1916,21 @@ export default function WorkersPage() {
               />
             </div>
 
+            {openBatches.length > 0 && (
+              <Select
+                label="Shared Batch (Optional)"
+                value={logForm.batchId}
+                onChange={(e) => setLogForm({ ...logForm, batchId: e.target.value })}
+                options={[
+                  { value: '', label: '-- General / Unassigned to Batch --' },
+                  ...openBatches.map((b) => ({
+                    value: b.id,
+                    label: `${b.batchNumber} • ${b.farmerName} (${formatNumber(b.currentQuantity)} ${b.quantityUnit})`,
+                  })),
+                ]}
+              />
+            )}
+
             <Input
               label="Notes (Optional)"
               value={logForm.notes}
@@ -1864,10 +1948,19 @@ export default function WorkersPage() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setLogModal(null)}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={logSubmitting}
+                onClick={() => setLogModal(null)}
+              >
                 Cancel
               </Button>
-              <Button type="submit" loading={submitting} disabled={!logForm.workType}>
+              <Button
+                type="submit"
+                loading={logSubmitting}
+                disabled={logSubmitting || !logForm.workType}
+              >
                 Save Work Log
               </Button>
             </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
@@ -390,6 +390,10 @@ export function PaymentStatusBadge({ status }: { status?: string }) {
   return <Badge variant="danger">Pending</Badge>;
 }
 
+// Global stack-safe body scroll lock counter so closing an inner modal never corrupts outer modal overflow
+let activeModalLockCount = 0;
+let savedDocumentBodyOverflow: string | null = null;
+
 // ==========================================
 // MODAL
 // ==========================================
@@ -415,27 +419,40 @@ export function Modal({
   const prefersReduced = useReducedMotion();
   const isLuxury3D = variant === 'luxury3d';
   const [mounted, setMounted] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Lock body scroll & enable Escape key dismissal while modal is open
+  // Stack-safe body scroll lock & Escape dismissal: depends ONLY on isOpen so parent re-renders cannot corrupt body overflow
   useEffect(() => {
     if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+
+    if (activeModalLockCount === 0) {
+      savedDocumentBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    activeModalLockCount += 1;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
+      activeModalLockCount = Math.max(0, activeModalLockCount - 1);
+      if (activeModalLockCount === 0) {
+        document.body.style.overflow = savedDocumentBodyOverflow ?? '';
+        savedDocumentBodyOverflow = null;
+      }
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const sizes = {
     sm: 'max-w-[94vw] sm:max-w-md',

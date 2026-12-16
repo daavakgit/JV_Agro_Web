@@ -223,6 +223,9 @@ export class SaleService {
           if (batch.isArchived) {
             throw new Error(`Batch ${batch.batchNumber} is archived and cannot be sold.`);
           }
+          if (batch.isCompleted) {
+            throw new Error(`Batch ${batch.batchNumber} is marked complete and closed for new sales.`);
+          }
 
           // Prevent selling more KG than available stock
           if (quantitySold > batch.currentQuantity) {
@@ -310,6 +313,9 @@ export class SaleService {
       if (!batch) throw new Error('Tobacco inventory batch not found.');
       if (batch.isArchived) {
         throw new Error(`Batch ${batch.batchNumber} is archived and cannot be sold.`);
+      }
+      if (batch.isCompleted) {
+        throw new Error(`Batch ${batch.batchNumber} is marked complete and closed for new sales.`);
       }
 
       if (quantitySold > batch.currentQuantity) {

@@ -77,6 +77,15 @@ export class ReportsController {
       res.status(500).json({ success: false, message: error.message });
     }
   }
+
+  async getBatches(_req: Request, res: Response): Promise<void> {
+    try {
+      const report = await reportService.getBatchReport();
+      res.status(200).json({ success: true, data: report });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
 }
 
 export const reportsController = new ReportsController();

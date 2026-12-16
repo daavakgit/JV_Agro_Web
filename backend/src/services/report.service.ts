@@ -144,8 +144,15 @@ export class ReportService {
     });
 
     let totalValuation = 0;
-    const detailedBatches = batches.map((b) => {
-      const rate = (b.purchaseId && purchaseRateMap[b.purchaseId]) || 120.0;
+    const detailedBatches = batches.map((b: any) => {
+      const linked: any[] = Array.isArray(b.linkedPurchases) ? b.linkedPurchases : [];
+      let rate = (b.purchaseId && purchaseRateMap[b.purchaseId]) || 0;
+      if (!rate && linked.length > 0) {
+        const totalQty = linked.reduce((s, p) => s + (Number(p.tobaccoQuantity) || 0), 0);
+        const totalCost = linked.reduce((s, p) => s + (Number(p.purchaseAmount) || 0), 0);
+        rate = totalQty > 0 ? totalCost / totalQty : Number(linked[0].ratePerUnit) || 0;
+      }
+      if (!rate) rate = 120.0;
       const estimatedValue = Number(b.currentQuantity) * rate;
       totalValuation += estimatedValue;
       return {
@@ -264,6 +271,103 @@ export class ReportService {
       totalReceived,
       totalBalanceDue,
       sales,
+    };
+  }
+
+  async getBatchReport() {
+    const [batches, purchases, directExpenses, sales, processingOverview] = await Promise.all([
+      inventoryService.getAll({ includeArchived: false }),
+      purchaseService.getAll(),
+      expenseService.getAll({ includeAuto: false }),
+      saleService.getAll(),
+      processingService.getStageWorkersOverview(),
+    ]);
+
+    const workEntries = processingOverview.entries || [];
+
+    const rows = batches.map((b: any) => {
+      const linkedPurchases = purchases.filter(
+        (p: any) => p.batchId === b.id || b.purchaseId === p.id
+      );
+      const totalPurchasedQty = linkedPurchases.reduce(
+        (s: number, p: any) => s + (Number(p.tobaccoQuantity) || 0),
+        0
+      );
+      const totalPurchaseCost = linkedPurchases.reduce(
+        (s: number, p: any) => s + (Number(p.totalPurchaseCost) || Number(p.purchaseAmount) || 0),
+        0
+      );
+      const batchWorkLogs = workEntries.filter((w: any) => w.batchId === b.id);
+      const workLogsCost = batchWorkLogs.reduce(
+        (s: number, w: any) => s + (Number(w.totalEarnings) || 0),
+        0
+      );
+      const processingCost =
+        Math.max(workLogsCost, Number(b.processingCostTotal) || 0);
+
+      const batchSales = sales.filter((sl: any) => sl.batchId === b.id);
+      const totalSoldQty = batchSales.reduce(
+        (s: number, sl: any) => s + (Number(sl.quantitySold) || 0),
+        0
+      );
+      const totalSalesRevenue = batchSales.reduce(
+        (s: number, sl: any) => s + (Number(sl.totalSaleAmount) || 0),
+        0
+      );
+      const totalAmountReceived = batchSales.reduce(
+        (s: number, sl: any) => s + (Number(sl.amountPaid) || 0),
+        0
+      );
+
+      const batchDirectExpenses = directExpenses.filter(
+        (e: any) =>
+          e.batchId === b.id ||
+          (e.relatedBatchNumber && e.relatedBatchNumber === b.batchNumber)
+      );
+      const directExpensesCost = batchDirectExpenses.reduce(
+        (s: number, e: any) => s + (Number(e.amount) || 0),
+        0
+      );
+
+      const totalBatchCost = totalPurchaseCost + processingCost + directExpensesCost;
+      const estimatedProfit = totalSalesRevenue - totalBatchCost;
+
+      return {
+        id: b.id,
+        batchNumber: b.batchNumber,
+        farmerName: b.farmerName,
+        warehouseLocation: b.warehouseLocation,
+        processingStatus: b.processingStatus,
+        isCompleted: Boolean(b.isCompleted),
+        completedAt: b.completedAt || null,
+        completedBy: b.completedBy || null,
+        purchaseCount: linkedPurchases.length,
+        totalPurchasedQty,
+        totalPurchaseCost,
+        processingLogsCount: batchWorkLogs.length,
+        processingCost,
+        directExpensesCost,
+        currentQuantity: Number(b.currentQuantity) || 0,
+        quantityUnit: b.quantityUnit || 'Kg',
+        salesCount: batchSales.length,
+        totalSoldQty,
+        totalSalesRevenue,
+        totalAmountReceived,
+        totalBatchCost,
+        estimatedProfit,
+      };
+    });
+
+    return {
+      totalBatches: rows.length,
+      openBatches: rows.filter((r) => !r.isCompleted).length,
+      completedBatches: rows.filter((r) => r.isCompleted).length,
+      totalPurchaseCost: rows.reduce((s, r) => s + r.totalPurchaseCost, 0),
+      totalProcessingCost: rows.reduce((s, r) => s + r.processingCost, 0),
+      totalDirectExpenses: rows.reduce((s, r) => s + r.directExpensesCost, 0),
+      totalSalesRevenue: rows.reduce((s, r) => s + r.totalSalesRevenue, 0),
+      totalEstimatedProfit: rows.reduce((s, r) => s + r.estimatedProfit, 0),
+      batches: rows,
     };
   }
 }

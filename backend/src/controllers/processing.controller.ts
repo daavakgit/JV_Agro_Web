@@ -45,6 +45,7 @@ export const createStageWorkerSchema = z.object({
   unitsCount: z.number().positive('Quantity / Units must be greater than zero'),
   rateApplied: z.number().nonnegative().optional(),
   totalSalary: z.number().nonnegative().optional(),
+  batchId: z.string().optional(),
   notes: z.string().optional(),
 });
 
@@ -54,6 +55,7 @@ export const updateStageWorkerSchema = z.object({
   unitsCount: z.number().positive().optional(),
   rateApplied: z.number().nonnegative().optional(),
   totalSalary: z.number().nonnegative().optional(),
+  batchId: z.string().optional(),
   notes: z.string().optional(),
 });
 

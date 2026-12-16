@@ -15,38 +15,172 @@ function nextPrefixedCode(prefix: string, existingCodes: string[]): string {
   return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
-export type MuttaiWeightInput = number | { muttaiNo?: number; weightKg: number };
+function formatSharedFarmerSummary(names: string[]): string {
+  const unique = Array.from(new Set(names.map((n) => n.trim()).filter(Boolean)));
+  if (unique.length === 0) return 'Mixed Farmers';
+  if (unique.length === 1) return unique[0];
+  if (unique.length <= 3) return `${unique.length} Farmers (${unique.join(', ')})`;
+  return `${unique.length} Farmers (${unique.slice(0, 2).join(', ')} +${unique.length - 2})`;
+}
+
+export const DEFAULT_CLOTH_WEIGHT_PER_MUTTAI = 2;
+
+export type MuttaiType = 'RAASI' | 'KURUSU';
+
+export type MuttaiWeightInput =
+  | number
+  | { muttaiNo?: number; muttaiType?: MuttaiType | string; grossWeightKg?: number; weightKg?: number };
 
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
-function normalizeMuttaiWeights(rawEntries: MuttaiWeightInput[]): {
-  items: { muttaiNo: number; weightKg: number }[];
+function normalizeMuttaiType(raw?: string): MuttaiType {
+  return String(raw || '').trim().toUpperCase() === 'KURUSU' ? 'KURUSU' : 'RAASI';
+}
+
+function normalizeClothWeightPerMuttai(rawCloth?: number): number {
+  const cloth =
+    rawCloth === undefined || rawCloth === null
+      ? DEFAULT_CLOTH_WEIGHT_PER_MUTTAI
+      : Number(rawCloth);
+  if (!Number.isFinite(cloth) || cloth < 0) {
+    throw new Error('Cloth weight per muttai must be 0 or greater.');
+  }
+  return round2(cloth);
+}
+
+function normalizeMuttaiWeights(
+  rawEntries: MuttaiWeightInput[],
+  rawClothWeightPerMuttai?: number
+): {
+  items: {
+    muttaiNo: number;
+    muttaiType: MuttaiType;
+    weightKg: number;
+    grossWeightKg: number;
+    clothWeightKg: number;
+    netWeightKg: number;
+  }[];
   muttaiCount: number;
-  totalQuantity: number;
+  grossWeight: number;
+  clothWeightPerMuttai: number;
+  totalClothDeduction: number;
+  totalNetQuantity: number;
+  raasiMuttaiCount: number;
+  raasiNetWeightKg: number;
+  kurusuMuttaiCount: number;
+  kurusuNetWeightKg: number;
 } {
   if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
     throw new Error('At least one muttai weight entry is required.');
   }
 
+  const clothWeightPerMuttai = normalizeClothWeightPerMuttai(rawClothWeightPerMuttai);
+
   const items = rawEntries.map((entry, index) => {
-    const rawWeight = typeof entry === 'number' ? entry : entry?.weightKg;
-    const weight = Number(rawWeight);
-    if (!Number.isFinite(weight) || weight <= 0) {
-      throw new Error(`Muttai #${index + 1} must have a valid weight greater than 0.`);
+    const rawGross =
+      typeof entry === 'number'
+        ? entry
+        : entry?.grossWeightKg ?? entry?.weightKg;
+    const muttaiType: MuttaiType =
+      typeof entry === 'number' ? 'RAASI' : normalizeMuttaiType(entry?.muttaiType);
+    const gross = Number(rawGross);
+    if (!Number.isFinite(gross) || gross <= 0) {
+      throw new Error(`Muttai #${index + 1} gross weight must be greater than 0.`);
+    }
+    const grossWeightKg = round2(gross);
+    const netWeightKg = round2(grossWeightKg - clothWeightPerMuttai);
+    if (netWeightKg <= 0) {
+      throw new Error(
+        `Muttai #${index + 1} net weight (${netWeightKg} kg) must be greater than 0 after deducting ${clothWeightPerMuttai} kg cloth weight per muttai.`
+      );
     }
     return {
       muttaiNo: index + 1,
-      weightKg: round2(weight),
+      muttaiType,
+      weightKg: netWeightKg,
+      grossWeightKg,
+      clothWeightKg: clothWeightPerMuttai,
+      netWeightKg,
     };
   });
 
-  const muttaiCount = items.length;
-  const totalQuantity = round2(items.reduce((sum, item) => sum + item.weightKg, 0));
-  if (totalQuantity <= 0) {
-    throw new Error('Total tobacco quantity calculated from muttai entries must be greater than 0.');
+  const raasiItems = items.filter((item) => item.muttaiType === 'RAASI');
+  const kurusuItems = items.filter((item) => item.muttaiType === 'KURUSU');
+  const raasiMuttaiCount = raasiItems.length;
+  const kurusuMuttaiCount = kurusuItems.length;
+  const raasiNetWeightKg = round2(raasiItems.reduce((sum, item) => sum + item.netWeightKg, 0));
+  const kurusuNetWeightKg = round2(kurusuItems.reduce((sum, item) => sum + item.netWeightKg, 0));
+
+  const muttaiCount = raasiMuttaiCount + kurusuMuttaiCount;
+  const grossWeight = round2(items.reduce((sum, item) => sum + item.grossWeightKg, 0));
+  const totalClothDeduction = round2(muttaiCount * clothWeightPerMuttai);
+  const totalNetQuantity = round2(raasiNetWeightKg + kurusuNetWeightKg);
+  if (totalNetQuantity <= 0) {
+    throw new Error('Net tobacco weight calculated from muttai entries must be greater than 0.');
   }
 
-  return { items, muttaiCount, totalQuantity };
+  return {
+    items,
+    muttaiCount,
+    grossWeight,
+    clothWeightPerMuttai,
+    totalClothDeduction,
+    totalNetQuantity,
+    raasiMuttaiCount,
+    raasiNetWeightKg,
+    kurusuMuttaiCount,
+    kurusuNetWeightKg,
+  };
+}
+
+function computeGradePricing(params: {
+  tobaccoQuantity: number;
+  raasiNetWeightKg: number;
+  kurusuNetWeightKg: number;
+  raasiRateInput?: number;
+  kurusuRateInput?: number;
+  fallbackRateInput?: number;
+}) {
+  const fallbackRate = round2(Math.max(0, Number(params.fallbackRateInput || 0)));
+  const raasiRatePerUnit = round2(
+    Math.max(
+      0,
+      params.raasiRateInput !== undefined ? Number(params.raasiRateInput) : fallbackRate
+    )
+  );
+  const kurusuRatePerUnit = round2(
+    Math.max(
+      0,
+      params.kurusuRateInput !== undefined ? Number(params.kurusuRateInput) : fallbackRate
+    )
+  );
+
+  if (params.raasiNetWeightKg > 0 && raasiRatePerUnit <= 0) {
+    throw new Error('Raasi rate per unit must be greater than zero.');
+  }
+  if (params.kurusuNetWeightKg > 0 && kurusuRatePerUnit <= 0) {
+    throw new Error('Kurusu rate per unit must be greater than zero.');
+  }
+  if (raasiRatePerUnit <= 0 && kurusuRatePerUnit <= 0 && fallbackRate <= 0) {
+    throw new Error('Rate per unit must be greater than zero.');
+  }
+
+  const raasiAmount = round2(params.raasiNetWeightKg * raasiRatePerUnit);
+  const kurusuAmount = round2(params.kurusuNetWeightKg * kurusuRatePerUnit);
+  const purchaseAmount = round2(raasiAmount + kurusuAmount);
+  const effectiveRatePerUnit =
+    params.tobaccoQuantity > 0
+      ? round2(purchaseAmount / params.tobaccoQuantity)
+      : round2(raasiRatePerUnit || kurusuRatePerUnit || fallbackRate);
+
+  return {
+    raasiRatePerUnit,
+    kurusuRatePerUnit,
+    raasiAmount,
+    kurusuAmount,
+    purchaseAmount,
+    ratePerUnit: effectiveRatePerUnit,
+  };
 }
 
 export class PurchaseService {
@@ -89,6 +223,7 @@ export class PurchaseService {
         where: andClauses.length > 0 ? { AND: andClauses } : {},
         include: {
           farmer: true,
+          batch: true,
           muttaiItems: {
             orderBy: { muttaiNo: 'asc' },
           },
@@ -98,6 +233,7 @@ export class PurchaseService {
                 select: {
                   processingBatchItems: true,
                   processingRecords: true,
+                  workLogs: true,
                   sales: true,
                 },
               },
@@ -107,12 +243,36 @@ export class PurchaseService {
         orderBy: { purchaseDate: 'desc' },
       });
 
+      const sharedBatchIds = Array.from(
+        new Set(list.map((p: any) => p.batchId).filter((id: any): id is string => Boolean(id)))
+      );
+      const sharedBatchDepsMap = new Map<string, { hasProcessingRecords: boolean; hasSales: boolean }>();
+      await Promise.all(
+        sharedBatchIds.map(async (bId) => {
+          const deps = await inventoryService.getBatchDependencySummary(bId);
+          sharedBatchDepsMap.set(bId, {
+            hasProcessingRecords: deps.hasProcessingRecords,
+            hasSales: deps.hasSales,
+          });
+        })
+      );
+
       return list.map((p: any) => {
-        const hasProcessingRecords = (p.batches || []).some(
-          (b: any) => (b._count?.processingBatchItems || 0) + (b._count?.processingRecords || 0) > 0
+        const sharedDeps = p.batchId ? sharedBatchDepsMap.get(p.batchId) : null;
+        const legacyProcessing = (p.batches || []).some(
+          (b: any) =>
+            (b._count?.processingBatchItems || 0) +
+              (b._count?.processingRecords || 0) +
+              (b._count?.workLogs || 0) >
+            0
         );
-        const hasSales = (p.batches || []).some((b: any) => (b._count?.sales || 0) > 0);
-        return { ...p, hasProcessingRecords, hasSales };
+        const legacySales = (p.batches || []).some((b: any) => (b._count?.sales || 0) > 0);
+        return {
+          ...p,
+          batchNumber: p.batchNumber || p.batch?.batchNumber || p.batches?.[0]?.batchNumber || null,
+          hasProcessingRecords: Boolean(sharedDeps?.hasProcessingRecords || legacyProcessing),
+          hasSales: Boolean(sharedDeps?.hasSales || legacySales),
+        };
       });
     }
 
@@ -147,19 +307,29 @@ export class PurchaseService {
 
     return list
       .map((p) => {
-        const batches = store.batches.filter((b) => b.purchaseId === p.id);
+        const batches = store.batches.filter((b) => b.purchaseId === p.id || b.id === p.batchId);
+        const batch = p.batchId ? store.batches.find((b) => b.id === p.batchId) || null : null;
         const muttaiItems = (store.purchaseMuttaiItems || [])
           .filter((m) => m.purchaseId === p.id)
           .sort((a, b) => a.muttaiNo - b.muttaiNo);
         const hasProcessingRecords = batches.some(
           (b) =>
             (store.processingBatchItems || []).some((i) => i.sourceBatchId === b.id) ||
-            (store.processingRecords || []).some((r) => r.batchId === b.id)
+            (store.processingRecords || []).some((r) => r.batchId === b.id) ||
+            (store.workerWorkLogs || []).some((w) => w.batchId === b.id)
         );
         const hasSales = batches.some((b) =>
           (store.sales || []).some((s) => s.batchId === b.id)
         );
-        return { ...p, muttaiItems, batches, hasProcessingRecords, hasSales };
+        return {
+          ...p,
+          batch,
+          batchNumber: p.batchNumber || batch?.batchNumber || batches[0]?.batchNumber || null,
+          muttaiItems,
+          batches,
+          hasProcessingRecords,
+          hasSales,
+        };
       })
       .sort(
         (a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime()
@@ -172,6 +342,7 @@ export class PurchaseService {
         where: { id },
         include: {
           farmer: true,
+          batch: true,
           muttaiItems: { orderBy: { muttaiNo: 'asc' } },
           batches: true,
         },
@@ -183,21 +354,30 @@ export class PurchaseService {
     if (!purchase) return null;
 
     const farmer = store.farmers.find((f) => f.id === purchase.farmerId);
-    const batches = store.batches.filter((b) => b.purchaseId === id);
+    const batch = purchase.batchId
+      ? store.batches.find((b) => b.id === purchase.batchId) || null
+      : null;
+    const batches = store.batches.filter(
+      (b) => b.purchaseId === id || b.id === purchase.batchId
+    );
     const muttaiItems = (store.purchaseMuttaiItems || [])
       .filter((m) => m.purchaseId === id)
       .sort((a, b) => a.muttaiNo - b.muttaiNo);
 
-    return { ...purchase, farmer, muttaiItems, batches };
+    return { ...purchase, farmer, batch, muttaiItems, batches };
   }
 
   async create(data: {
     farmerId: string;
+    batchId?: string;
     purchaseDate: string;
     muttaiWeights?: MuttaiWeightInput[];
+    clothWeightPerMuttai?: number;
     tobaccoQuantity?: number;
     quantityUnit?: string;
-    ratePerUnit: number;
+    ratePerUnit?: number;
+    raasiRatePerUnit?: number;
+    kurusuRatePerUnit?: number;
     transportCost?: number;
     truckRent?: number;
     labourCost?: number;
@@ -207,23 +387,62 @@ export class PurchaseService {
     warehouseLocation?: string;
     notes?: string;
   }) {
-    // Independently validate & compute muttai totals on backend (never trust client-sent totals)
+    // Independently validate & compute muttai tare deductions + net weights on backend (never trust client-sent totals)
     const fallbackQty = Number(data.tobaccoQuantity);
     const normalizedMuttai =
       data.muttaiWeights !== undefined
-        ? normalizeMuttaiWeights(data.muttaiWeights)
+        ? normalizeMuttaiWeights(data.muttaiWeights, data.clothWeightPerMuttai)
         : Number.isFinite(fallbackQty) && fallbackQty > 0
-        ? { items: [{ muttaiNo: 1, weightKg: round2(fallbackQty) }], muttaiCount: 1, totalQuantity: round2(fallbackQty) }
+        ? {
+            items: [
+              {
+                muttaiNo: 1,
+                muttaiType: 'RAASI' as MuttaiType,
+                weightKg: round2(fallbackQty),
+                grossWeightKg: round2(fallbackQty),
+                clothWeightKg: 0,
+                netWeightKg: round2(fallbackQty),
+              },
+            ],
+            muttaiCount: 1,
+            grossWeight: round2(fallbackQty),
+            clothWeightPerMuttai: 0,
+            totalClothDeduction: 0,
+            totalNetQuantity: round2(fallbackQty),
+            raasiMuttaiCount: 1,
+            raasiNetWeightKg: round2(fallbackQty),
+            kurusuMuttaiCount: 0,
+            kurusuNetWeightKg: 0,
+          }
         : (() => {
             throw new Error('At least one muttai weight entry is required.');
           })();
-    const tobaccoQuantity = normalizedMuttai.totalQuantity;
+    const tobaccoQuantity = normalizedMuttai.totalNetQuantity;
     const muttaiCount = normalizedMuttai.muttaiCount;
+    const grossWeight = normalizedMuttai.grossWeight;
+    const clothWeightPerMuttai = normalizedMuttai.clothWeightPerMuttai;
+    const totalClothDeduction = normalizedMuttai.totalClothDeduction;
+    const raasiMuttaiCount = normalizedMuttai.raasiMuttaiCount;
+    const raasiNetWeightKg = normalizedMuttai.raasiNetWeightKg;
+    const kurusuMuttaiCount = normalizedMuttai.kurusuMuttaiCount;
+    const kurusuNetWeightKg = normalizedMuttai.kurusuNetWeightKg;
 
-    const ratePerUnit = Number(data.ratePerUnit);
-    if (!Number.isFinite(ratePerUnit) || ratePerUnit <= 0) {
-      throw new Error('Rate per unit must be greater than zero.');
-    }
+    const pricing = computeGradePricing({
+      tobaccoQuantity,
+      raasiNetWeightKg,
+      kurusuNetWeightKg,
+      raasiRateInput: data.raasiRatePerUnit,
+      kurusuRateInput: data.kurusuRatePerUnit,
+      fallbackRateInput: data.ratePerUnit,
+    });
+    const {
+      raasiRatePerUnit,
+      kurusuRatePerUnit,
+      raasiAmount,
+      kurusuAmount,
+      purchaseAmount,
+      ratePerUnit,
+    } = pricing;
 
     const transportCost = round2(Math.max(0, Number(data.transportCost || 0)));
     const truckRent = round2(Math.max(0, Number(data.truckRent || 0)));
@@ -231,7 +450,6 @@ export class PurchaseService {
     const otherExpenses = round2(Math.max(0, Number(data.otherExpenses || 0)));
     const amountPaid = round2(Math.max(0, Number(data.amountPaid || 0)));
 
-    const purchaseAmount = round2(tobaccoQuantity * ratePerUnit);
     const totalPurchaseCost = round2(
       purchaseAmount + transportCost + truckRent + labourCost + otherExpenses
     );
@@ -246,12 +464,13 @@ export class PurchaseService {
     }
 
     const quantityUnit = data.quantityUnit || 'Kg';
+    const targetBatchId = data.batchId?.trim() || '';
     const year = new Date().getFullYear();
     const purPrefix = `PUR-${year}-`;
     const batPrefix = `BAT-${year}-`;
 
     let purchaseNumber: string;
-    let batchNumber: string;
+    let newBatchNumber: string;
     if (dbManager.isUsingPrisma()) {
       const [existingPurchases, existingBatches] = await Promise.all([
         prisma.purchase.findMany({
@@ -267,7 +486,7 @@ export class PurchaseService {
         purPrefix,
         existingPurchases.map((p) => p.purchaseNumber)
       );
-      batchNumber = nextPrefixedCode(
+      newBatchNumber = nextPrefixedCode(
         batPrefix,
         existingBatches.map((b) => b.batchNumber)
       );
@@ -277,7 +496,7 @@ export class PurchaseService {
         purPrefix,
         store.purchases.map((p) => p.purchaseNumber || '')
       );
-      batchNumber = nextPrefixedCode(
+      newBatchNumber = nextPrefixedCode(
         batPrefix,
         store.batches.map((b) => b.batchNumber || '')
       );
@@ -288,14 +507,71 @@ export class PurchaseService {
       if (!farmer) throw new Error('Farmer not found');
 
       return prisma.$transaction(async (tx) => {
+        let resolvedBatch: any = null;
+        if (targetBatchId) {
+          resolvedBatch = await tx.batch.findUnique({
+            where: { id: targetBatchId },
+            include: { purchases: { select: { farmerName: true } } },
+          });
+          if (!resolvedBatch) throw new Error('Selected Shared Batch was not found.');
+          if (resolvedBatch.isArchived) {
+            throw new Error(`Batch ${resolvedBatch.batchNumber} is archived and cannot accept purchases.`);
+          }
+          if (resolvedBatch.isCompleted) {
+            throw new Error(`Batch ${resolvedBatch.batchNumber} is already completed and closed for new purchases.`);
+          }
+
+          const allFarmerNames = [
+            resolvedBatch.farmerName,
+            ...(resolvedBatch.purchases || []).map((p: any) => p.farmerName),
+            farmer.name,
+          ];
+          resolvedBatch = await tx.batch.update({
+            where: { id: resolvedBatch.id },
+            data: {
+              farmerName: formatSharedFarmerSummary(allFarmerNames),
+              initialQuantity: round2((Number(resolvedBatch.initialQuantity) || 0) + tobaccoQuantity),
+              currentQuantity: round2((Number(resolvedBatch.currentQuantity) || 0) + tobaccoQuantity),
+            },
+          });
+        } else {
+          resolvedBatch = await tx.batch.create({
+            data: {
+              batchNumber: newBatchNumber,
+              farmerName: farmer.name,
+              purchaseDate: new Date(data.purchaseDate),
+              initialQuantity: tobaccoQuantity,
+              currentQuantity: tobaccoQuantity,
+              quantityUnit,
+              processingStatus: 'Stored in Warehouse',
+              warehouseLocation: data.warehouseLocation || 'Warehouse-A',
+              isCompleted: false,
+              notes: data.notes || `Shared batch opened with purchase ${purchaseNumber}`,
+            },
+          });
+        }
+
         const purchase = await tx.purchase.create({
           data: {
             purchaseNumber,
             farmerId: data.farmerId,
             farmerName: farmer.name,
+            batchId: resolvedBatch.id,
+            batchNumber: resolvedBatch.batchNumber,
             purchaseDate: new Date(data.purchaseDate),
             tobaccoQuantity,
             muttaiCount,
+            grossWeight,
+            clothWeightPerMuttai,
+            totalClothDeduction,
+            raasiMuttaiCount,
+            raasiNetWeightKg,
+            raasiRatePerUnit,
+            raasiAmount,
+            kurusuMuttaiCount,
+            kurusuNetWeightKg,
+            kurusuRatePerUnit,
+            kurusuAmount,
             quantityUnit,
             ratePerUnit,
             purchaseAmount,
@@ -315,45 +591,33 @@ export class PurchaseService {
           data: normalizedMuttai.items.map((item) => ({
             purchaseId: purchase.id,
             muttaiNo: item.muttaiNo,
+            muttaiType: item.muttaiType,
             weightKg: item.weightKg,
+            grossWeightKg: item.grossWeightKg,
+            clothWeightKg: item.clothWeightKg,
+            netWeightKg: item.netWeightKg,
           })),
         });
 
-        // Automatically create Inventory Batch with backend-calculated quantity
-        const batch = await tx.batch.create({
-          data: {
-            batchNumber,
-            purchaseId: purchase.id,
-            farmerName: farmer.name,
-            purchaseDate: new Date(data.purchaseDate),
-            initialQuantity: tobaccoQuantity,
-            currentQuantity: tobaccoQuantity,
-            quantityUnit,
-            processingStatus: 'Stored in Warehouse',
-            warehouseLocation: data.warehouseLocation || 'Warehouse-A',
-            notes: data.notes || `Initial stock from purchase ${purchaseNumber}`,
-          },
-        });
-
-        // Batch creation event
         await tx.batchEvent.create({
           data: {
-            batchId: batch.id,
+            batchId: resolvedBatch.id,
             eventType: 'PURCHASE_RECEIPT',
-            toStatus: 'Stored in Warehouse',
+            toStatus: resolvedBatch.processingStatus,
             quantityChanged: tobaccoQuantity,
-            description: `Initial stock of ${tobaccoQuantity} ${quantityUnit} (${muttaiCount} muttai) received from farmer ${farmer.name}`,
+            description: `${targetBatchId ? 'Attached purchase' : 'Initial stock'} ${purchaseNumber}: +${tobaccoQuantity} ${quantityUnit} (${muttaiCount} muttai) from farmer ${farmer.name}`,
           },
         });
 
-        // Auto-log initial expense entry
         await tx.expense.create({
           data: {
             expenseNumber: `EXP-PUR-${purchase.purchaseNumber}`,
             expenseDate: new Date(data.purchaseDate),
             category: 'Farmer Purchases',
             amount: totalPurchaseCost,
-            description: `Tobacco Purchase ${purchaseNumber} - ${tobaccoQuantity} ${quantityUnit} (${muttaiCount} muttai) from ${farmer.name}`,
+            description: `Tobacco Purchase ${purchaseNumber} (${resolvedBatch.batchNumber}) - ${tobaccoQuantity} ${quantityUnit} from ${farmer.name}`,
+            batchId: resolvedBatch.id,
+            relatedBatchNumber: resolvedBatch.batchNumber,
             isAutoGenerated: true,
             sourceModule: 'PURCHASES',
             sourceReferenceId: purchase.id,
@@ -364,6 +628,7 @@ export class PurchaseService {
           where: { id: purchase.id },
           include: {
             farmer: true,
+            batch: true,
             muttaiItems: { orderBy: { muttaiNo: 'asc' } },
             batches: true,
           },
@@ -376,17 +641,72 @@ export class PurchaseService {
     if (!farmer) throw new Error('Farmer not found');
 
     const purchaseId = dbManager.generateId();
-    const batchId = dbManager.generateId();
     const nowIso = new Date().toISOString();
+
+    let resolvedBatch: any;
+    if (targetBatchId) {
+      const bIdx = store.batches.findIndex((b) => b.id === targetBatchId);
+      if (bIdx === -1) throw new Error('Selected Shared Batch was not found.');
+      resolvedBatch = store.batches[bIdx];
+      if (resolvedBatch.isArchived) {
+        throw new Error(`Batch ${resolvedBatch.batchNumber} is archived and cannot accept purchases.`);
+      }
+      if (resolvedBatch.isCompleted) {
+        throw new Error(`Batch ${resolvedBatch.batchNumber} is already completed and closed for new purchases.`);
+      }
+      const existingNames = store.purchases
+        .filter((p) => p.batchId === resolvedBatch.id)
+        .map((p) => p.farmerName);
+      resolvedBatch.farmerName = formatSharedFarmerSummary([
+        resolvedBatch.farmerName,
+        ...existingNames,
+        farmer.name,
+      ]);
+      resolvedBatch.initialQuantity = round2((Number(resolvedBatch.initialQuantity) || 0) + tobaccoQuantity);
+      resolvedBatch.currentQuantity = round2((Number(resolvedBatch.currentQuantity) || 0) + tobaccoQuantity);
+      resolvedBatch.updatedAt = nowIso;
+    } else {
+      const batchId = dbManager.generateId();
+      resolvedBatch = {
+        id: batchId,
+        batchNumber: newBatchNumber,
+        purchaseId: null,
+        farmerName: farmer.name,
+        purchaseDate: data.purchaseDate,
+        initialQuantity: tobaccoQuantity,
+        currentQuantity: tobaccoQuantity,
+        quantityUnit,
+        processingStatus: 'Stored in Warehouse',
+        warehouseLocation: data.warehouseLocation || 'Warehouse-A',
+        isCompleted: false,
+        notes: data.notes || `Shared batch opened with purchase ${purchaseNumber}`,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      store.batches.push(resolvedBatch);
+    }
 
     const newPurchase = {
       id: purchaseId,
       purchaseNumber,
       farmerId: data.farmerId,
       farmerName: farmer.name,
+      batchId: resolvedBatch.id,
+      batchNumber: resolvedBatch.batchNumber,
       purchaseDate: data.purchaseDate,
       tobaccoQuantity,
       muttaiCount,
+      grossWeight,
+      clothWeightPerMuttai,
+      totalClothDeduction,
+      raasiMuttaiCount,
+      raasiNetWeightKg,
+      raasiRatePerUnit,
+      raasiAmount,
+      kurusuMuttaiCount,
+      kurusuNetWeightKg,
+      kurusuRatePerUnit,
+      kurusuAmount,
       quantityUnit,
       ratePerUnit,
       purchaseAmount,
@@ -409,39 +729,25 @@ export class PurchaseService {
         id: dbManager.generateId(),
         purchaseId,
         muttaiNo: item.muttaiNo,
+        muttaiType: item.muttaiType,
         weightKg: item.weightKg,
+        grossWeightKg: item.grossWeightKg,
+        clothWeightKg: item.clothWeightKg,
+        netWeightKg: item.netWeightKg,
         createdAt: nowIso,
       };
       store.purchaseMuttaiItems.push(row);
       return row;
     });
 
-    // Auto-create batch
-    const newBatch = {
-      id: batchId,
-      batchNumber,
-      purchaseId,
-      farmerName: farmer.name,
-      purchaseDate: data.purchaseDate,
-      initialQuantity: tobaccoQuantity,
-      currentQuantity: tobaccoQuantity,
-      quantityUnit,
-      processingStatus: 'Stored in Warehouse',
-      warehouseLocation: data.warehouseLocation || 'Warehouse-A',
-      notes: data.notes || `Initial stock from purchase ${purchaseNumber}`,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    store.batches.push(newBatch);
-
     // Event
     store.batchEvents.push({
       id: dbManager.generateId(),
-      batchId,
+      batchId: resolvedBatch.id,
       eventType: 'PURCHASE_RECEIPT',
-      toStatus: 'Stored in Warehouse',
+      toStatus: resolvedBatch.processingStatus,
       quantityChanged: tobaccoQuantity,
-      description: `Initial stock of ${tobaccoQuantity} ${quantityUnit} (${muttaiCount} muttai) received from farmer ${farmer.name}`,
+      description: `${targetBatchId ? 'Attached purchase' : 'Initial stock'} ${purchaseNumber}: +${tobaccoQuantity} ${quantityUnit} (${muttaiCount} muttai) from farmer ${farmer.name}`,
       recordedBy: 'System',
       createdAt: nowIso,
     });
@@ -453,8 +759,9 @@ export class PurchaseService {
       expenseDate: data.purchaseDate,
       category: 'Farmer Purchases',
       amount: totalPurchaseCost,
-      description: `Tobacco Purchase ${purchaseNumber} - ${tobaccoQuantity} ${quantityUnit} (${muttaiCount} muttai) from ${farmer.name}`,
-      relatedBatchNumber: batchNumber,
+      description: `Tobacco Purchase ${purchaseNumber} (${resolvedBatch.batchNumber}) - ${tobaccoQuantity} ${quantityUnit} from ${farmer.name}`,
+      batchId: resolvedBatch.id,
+      relatedBatchNumber: resolvedBatch.batchNumber,
       paymentMethod: 'CASH',
       isAutoGenerated: true,
       sourceModule: 'PURCHASES',
@@ -465,13 +772,22 @@ export class PurchaseService {
     });
 
     dbManager.persist();
-    return { ...newPurchase, farmer, muttaiItems: createdMuttaiItems, batches: [newBatch] };
+    return {
+      ...newPurchase,
+      farmer,
+      batch: resolvedBatch,
+      muttaiItems: createdMuttaiItems,
+      batches: [resolvedBatch],
+    };
   }
 
   async update(id: string, data: any) {
     if (dbManager.isUsingPrisma()) {
       return await prisma.$transaction(async (tx) => {
-        const existing = await tx.purchase.findUnique({ where: { id } });
+        const existing = await tx.purchase.findUnique({
+          where: { id },
+          include: { muttaiItems: { orderBy: { muttaiNo: 'asc' } } },
+        });
         if (!existing) throw new Error('Purchase not found');
 
         const farmerId = data.farmerId ?? existing.farmerId;
@@ -482,20 +798,89 @@ export class PurchaseService {
           farmerName = farmer.name;
         }
 
-        const normalizedMuttai =
-          data.muttaiWeights !== undefined
-            ? normalizeMuttaiWeights(data.muttaiWeights)
-            : null;
+        const resolvedClothInput =
+          data.clothWeightPerMuttai !== undefined
+            ? data.clothWeightPerMuttai
+            : existing.clothWeightPerMuttai ?? DEFAULT_CLOTH_WEIGHT_PER_MUTTAI;
+
+        let normalizedMuttai: ReturnType<typeof normalizeMuttaiWeights> | null = null;
+        if (data.muttaiWeights !== undefined) {
+          normalizedMuttai = normalizeMuttaiWeights(data.muttaiWeights, resolvedClothInput);
+        } else if (
+          data.clothWeightPerMuttai !== undefined &&
+          Array.isArray(existing.muttaiItems) &&
+          existing.muttaiItems.length > 0
+        ) {
+          normalizedMuttai = normalizeMuttaiWeights(
+            existing.muttaiItems.map((m) => ({
+              muttaiType: (m as any).muttaiType || 'RAASI',
+              grossWeightKg: m.grossWeightKg > 0 ? m.grossWeightKg : m.weightKg,
+            })),
+            resolvedClothInput
+          );
+        }
+
         const muttaiCount = normalizedMuttai
           ? normalizedMuttai.muttaiCount
           : existing.muttaiCount ?? 0;
+        const grossWeight = normalizedMuttai
+          ? normalizedMuttai.grossWeight
+          : existing.grossWeight ?? existing.tobaccoQuantity;
+        const clothWeightPerMuttai = normalizedMuttai
+          ? normalizedMuttai.clothWeightPerMuttai
+          : existing.clothWeightPerMuttai ?? DEFAULT_CLOTH_WEIGHT_PER_MUTTAI;
+        const totalClothDeduction = normalizedMuttai
+          ? normalizedMuttai.totalClothDeduction
+          : existing.totalClothDeduction ?? 0;
+        const raasiMuttaiCount = normalizedMuttai
+          ? normalizedMuttai.raasiMuttaiCount
+          : (existing as any).raasiMuttaiCount ?? muttaiCount;
+        const raasiNetWeightKg = normalizedMuttai
+          ? normalizedMuttai.raasiNetWeightKg
+          : (existing as any).raasiNetWeightKg ?? existing.tobaccoQuantity;
+        const kurusuMuttaiCount = normalizedMuttai
+          ? normalizedMuttai.kurusuMuttaiCount
+          : (existing as any).kurusuMuttaiCount ?? 0;
+        const kurusuNetWeightKg = normalizedMuttai
+          ? normalizedMuttai.kurusuNetWeightKg
+          : (existing as any).kurusuNetWeightKg ?? 0;
         const tobaccoQuantity = normalizedMuttai
-          ? normalizedMuttai.totalQuantity
+          ? normalizedMuttai.totalNetQuantity
           : data.tobaccoQuantity !== undefined
           ? round2(Number(data.tobaccoQuantity))
           : existing.tobaccoQuantity;
-        const ratePerUnit =
+        const fallbackRateInput =
           data.ratePerUnit !== undefined ? Number(data.ratePerUnit) : existing.ratePerUnit;
+        const pricing = computeGradePricing({
+          tobaccoQuantity,
+          raasiNetWeightKg,
+          kurusuNetWeightKg,
+          raasiRateInput:
+            data.raasiRatePerUnit !== undefined
+              ? Number(data.raasiRatePerUnit)
+              : data.ratePerUnit !== undefined
+              ? Number(data.ratePerUnit)
+              : (existing as any).raasiRatePerUnit > 0
+              ? (existing as any).raasiRatePerUnit
+              : existing.ratePerUnit,
+          kurusuRateInput:
+            data.kurusuRatePerUnit !== undefined
+              ? Number(data.kurusuRatePerUnit)
+              : data.ratePerUnit !== undefined
+              ? Number(data.ratePerUnit)
+              : (existing as any).kurusuRatePerUnit > 0
+              ? (existing as any).kurusuRatePerUnit
+              : existing.ratePerUnit,
+          fallbackRateInput,
+        });
+        const {
+          raasiRatePerUnit,
+          kurusuRatePerUnit,
+          raasiAmount,
+          kurusuAmount,
+          purchaseAmount,
+          ratePerUnit,
+        } = pricing;
         const quantityUnit = data.quantityUnit ?? existing.quantityUnit;
         const transportCost = round2(
           Math.max(
@@ -519,7 +904,6 @@ export class PurchaseService {
           Math.max(0, data.amountPaid !== undefined ? Number(data.amountPaid) : existing.amountPaid)
         );
 
-        const purchaseAmount = round2(tobaccoQuantity * ratePerUnit);
         const totalPurchaseCost = round2(
           purchaseAmount + transportCost + truckRent + labourCost + otherExpenses
         );
@@ -531,6 +915,8 @@ export class PurchaseService {
           normalizedMuttai !== null ||
           data.tobaccoQuantity !== undefined ||
           data.ratePerUnit !== undefined ||
+          data.raasiRatePerUnit !== undefined ||
+          data.kurusuRatePerUnit !== undefined ||
           data.amountPaid !== undefined
         ) {
           if (amountPaid >= purchaseAmount) paymentStatus = 'PAID';
@@ -540,22 +926,42 @@ export class PurchaseService {
 
         const purchaseDate = data.purchaseDate ? new Date(data.purchaseDate) : existing.purchaseDate;
 
-        // Sync linked source batch if quantity/farmer/location/date changed
+        // Sync linked source/shared batch if quantity/farmer/location/date changed
         const qtyDelta = round2(tobaccoQuantity - existing.tobaccoQuantity);
-        const linkedBatches = await tx.batch.findMany({ where: { purchaseId: id } });
+        const linkedLegacy = await tx.batch.findMany({ where: { purchaseId: id } });
+        const sharedBatch = existing.batchId
+          ? await tx.batch.findUnique({ where: { id: existing.batchId } })
+          : null;
+        const linkedBatches = Array.from(
+          new Map(
+            [...linkedLegacy, ...(sharedBatch ? [sharedBatch] : [])].map((b) => [b.id, b])
+          ).values()
+        );
+
         for (const batch of linkedBatches) {
+          if (batch.isCompleted && (qtyDelta !== 0 || data.warehouseLocation !== undefined)) {
+            throw new Error(
+              `Batch ${batch.batchNumber} is completed and locked for quantity or warehouse changes.`
+            );
+          }
           const nextCurrentQty = round2(batch.currentQuantity + qtyDelta);
           if (nextCurrentQty < 0) {
             throw new Error(
               `Cannot reduce quantity below ${existing.tobaccoQuantity - batch.currentQuantity} ${batch.quantityUnit} because stock from ${batch.batchNumber} has already been allocated or sold.`
             );
           }
+          const siblingPurchases = await tx.purchase.findMany({
+            where: { batchId: batch.id },
+            select: { id: true, farmerName: true },
+          });
+          const mergedNames = siblingPurchases.length > 0
+            ? siblingPurchases.map((p) => (p.id === id ? farmerName : p.farmerName))
+            : [farmerName];
           await tx.batch.update({
             where: { id: batch.id },
             data: {
-              farmerName,
-              purchaseDate,
-              quantityUnit,
+              farmerName: formatSharedFarmerSummary(mergedNames),
+              ...(siblingPurchases.length <= 1 ? { purchaseDate, quantityUnit } : {}),
               initialQuantity: Math.max(0, round2(batch.initialQuantity + qtyDelta)),
               currentQuantity: nextCurrentQty,
               ...(data.warehouseLocation !== undefined
@@ -571,7 +977,11 @@ export class PurchaseService {
             data: normalizedMuttai.items.map((item) => ({
               purchaseId: id,
               muttaiNo: item.muttaiNo,
+              muttaiType: item.muttaiType,
               weightKg: item.weightKg,
+              grossWeightKg: item.grossWeightKg,
+              clothWeightKg: item.clothWeightKg,
+              netWeightKg: item.netWeightKg,
             })),
           });
         }
@@ -584,6 +994,17 @@ export class PurchaseService {
             purchaseDate,
             tobaccoQuantity,
             muttaiCount,
+            grossWeight,
+            clothWeightPerMuttai,
+            totalClothDeduction,
+            raasiMuttaiCount,
+            raasiNetWeightKg,
+            raasiRatePerUnit,
+            raasiAmount,
+            kurusuMuttaiCount,
+            kurusuNetWeightKg,
+            kurusuRatePerUnit,
+            kurusuAmount,
             quantityUnit,
             ratePerUnit,
             purchaseAmount,
@@ -634,20 +1055,89 @@ export class PurchaseService {
       farmerName = farmer.name;
     }
 
-    const normalizedMuttai =
-      data.muttaiWeights !== undefined
-        ? normalizeMuttaiWeights(data.muttaiWeights)
-        : null;
+    const resolvedClothInput =
+      data.clothWeightPerMuttai !== undefined
+        ? data.clothWeightPerMuttai
+        : existing.clothWeightPerMuttai ?? DEFAULT_CLOTH_WEIGHT_PER_MUTTAI;
+
+    const existingStoreItems = (store.purchaseMuttaiItems || [])
+      .filter((m) => m.purchaseId === id)
+      .sort((a, b) => a.muttaiNo - b.muttaiNo);
+
+    let normalizedMuttai: ReturnType<typeof normalizeMuttaiWeights> | null = null;
+    if (data.muttaiWeights !== undefined) {
+      normalizedMuttai = normalizeMuttaiWeights(data.muttaiWeights, resolvedClothInput);
+    } else if (data.clothWeightPerMuttai !== undefined && existingStoreItems.length > 0) {
+      normalizedMuttai = normalizeMuttaiWeights(
+        existingStoreItems.map((m) => ({
+          muttaiType: m.muttaiType || 'RAASI',
+          grossWeightKg: m.grossWeightKg > 0 ? m.grossWeightKg : m.weightKg,
+        })),
+        resolvedClothInput
+      );
+    }
+
     const muttaiCount = normalizedMuttai
       ? normalizedMuttai.muttaiCount
       : existing.muttaiCount ?? 0;
+    const grossWeight = normalizedMuttai
+      ? normalizedMuttai.grossWeight
+      : existing.grossWeight ?? existing.tobaccoQuantity;
+    const clothWeightPerMuttai = normalizedMuttai
+      ? normalizedMuttai.clothWeightPerMuttai
+      : existing.clothWeightPerMuttai ?? DEFAULT_CLOTH_WEIGHT_PER_MUTTAI;
+    const totalClothDeduction = normalizedMuttai
+      ? normalizedMuttai.totalClothDeduction
+      : existing.totalClothDeduction ?? 0;
+    const raasiMuttaiCount = normalizedMuttai
+      ? normalizedMuttai.raasiMuttaiCount
+      : existing.raasiMuttaiCount ?? muttaiCount;
+    const raasiNetWeightKg = normalizedMuttai
+      ? normalizedMuttai.raasiNetWeightKg
+      : existing.raasiNetWeightKg ?? existing.tobaccoQuantity;
+    const kurusuMuttaiCount = normalizedMuttai
+      ? normalizedMuttai.kurusuMuttaiCount
+      : existing.kurusuMuttaiCount ?? 0;
+    const kurusuNetWeightKg = normalizedMuttai
+      ? normalizedMuttai.kurusuNetWeightKg
+      : existing.kurusuNetWeightKg ?? 0;
     const tobaccoQuantity = normalizedMuttai
-      ? normalizedMuttai.totalQuantity
+      ? normalizedMuttai.totalNetQuantity
       : data.tobaccoQuantity !== undefined
       ? round2(Number(data.tobaccoQuantity))
       : existing.tobaccoQuantity;
-    const ratePerUnit =
+    const fallbackRateInput =
       data.ratePerUnit !== undefined ? Number(data.ratePerUnit) : existing.ratePerUnit;
+    const pricing = computeGradePricing({
+      tobaccoQuantity,
+      raasiNetWeightKg,
+      kurusuNetWeightKg,
+      raasiRateInput:
+        data.raasiRatePerUnit !== undefined
+          ? Number(data.raasiRatePerUnit)
+          : data.ratePerUnit !== undefined
+          ? Number(data.ratePerUnit)
+          : existing.raasiRatePerUnit > 0
+          ? existing.raasiRatePerUnit
+          : existing.ratePerUnit,
+      kurusuRateInput:
+        data.kurusuRatePerUnit !== undefined
+          ? Number(data.kurusuRatePerUnit)
+          : data.ratePerUnit !== undefined
+          ? Number(data.ratePerUnit)
+          : existing.kurusuRatePerUnit > 0
+          ? existing.kurusuRatePerUnit
+          : existing.ratePerUnit,
+      fallbackRateInput,
+    });
+    const {
+      raasiRatePerUnit,
+      kurusuRatePerUnit,
+      raasiAmount,
+      kurusuAmount,
+      purchaseAmount,
+      ratePerUnit,
+    } = pricing;
     const quantityUnit = data.quantityUnit ?? existing.quantityUnit;
     const transportCost = round2(
       Math.max(
@@ -671,7 +1161,6 @@ export class PurchaseService {
       Math.max(0, data.amountPaid !== undefined ? Number(data.amountPaid) : existing.amountPaid || 0)
     );
 
-    const purchaseAmount = round2(tobaccoQuantity * ratePerUnit);
     const totalPurchaseCost = round2(
       purchaseAmount + transportCost + truckRent + labourCost + otherExpenses
     );
@@ -683,6 +1172,8 @@ export class PurchaseService {
       normalizedMuttai !== null ||
       data.tobaccoQuantity !== undefined ||
       data.ratePerUnit !== undefined ||
+      data.raasiRatePerUnit !== undefined ||
+      data.kurusuRatePerUnit !== undefined ||
       data.amountPaid !== undefined
     ) {
       if (amountPaid >= purchaseAmount) paymentStatus = 'PAID';
@@ -692,16 +1183,31 @@ export class PurchaseService {
 
     const purchaseDate = data.purchaseDate ?? existing.purchaseDate;
     const qtyDelta = round2(tobaccoQuantity - existing.tobaccoQuantity);
-    for (const batch of store.batches.filter((b) => b.purchaseId === id)) {
+    const linkedBatches = store.batches.filter(
+      (b) => b.purchaseId === id || (existing.batchId && b.id === existing.batchId)
+    );
+    for (const batch of linkedBatches) {
+      if (batch.isCompleted && (qtyDelta !== 0 || data.warehouseLocation !== undefined)) {
+        throw new Error(
+          `Batch ${batch.batchNumber} is completed and locked for quantity or warehouse changes.`
+        );
+      }
       const nextCurrentQty = round2(batch.currentQuantity + qtyDelta);
       if (nextCurrentQty < 0) {
         throw new Error(
           `Cannot reduce quantity below ${existing.tobaccoQuantity - batch.currentQuantity} ${batch.quantityUnit} because stock from ${batch.batchNumber} has already been allocated or sold.`
         );
       }
-      batch.farmerName = farmerName;
-      batch.purchaseDate = purchaseDate;
-      batch.quantityUnit = quantityUnit;
+      const siblingNames = store.purchases
+        .filter((p) => p.batchId === batch.id)
+        .map((p) => (p.id === id ? farmerName : p.farmerName));
+      batch.farmerName = formatSharedFarmerSummary(
+        siblingNames.length > 0 ? siblingNames : [farmerName]
+      );
+      if (siblingNames.length <= 1) {
+        batch.purchaseDate = purchaseDate;
+        batch.quantityUnit = quantityUnit;
+      }
       batch.initialQuantity = Math.max(0, round2(batch.initialQuantity + qtyDelta));
       batch.currentQuantity = nextCurrentQty;
       if (data.warehouseLocation !== undefined) {
@@ -720,7 +1226,11 @@ export class PurchaseService {
           id: dbManager.generateId(),
           purchaseId: id,
           muttaiNo: item.muttaiNo,
+          muttaiType: item.muttaiType,
           weightKg: item.weightKg,
+          grossWeightKg: item.grossWeightKg,
+          clothWeightKg: item.clothWeightKg,
+          netWeightKg: item.netWeightKg,
           createdAt: nowIso,
         });
       }
@@ -733,6 +1243,17 @@ export class PurchaseService {
       purchaseDate,
       tobaccoQuantity,
       muttaiCount,
+      grossWeight,
+      clothWeightPerMuttai,
+      totalClothDeduction,
+      raasiMuttaiCount,
+      raasiNetWeightKg,
+      raasiRatePerUnit,
+      raasiAmount,
+      kurusuMuttaiCount,
+      kurusuNetWeightKg,
+      kurusuRatePerUnit,
+      kurusuAmount,
       quantityUnit,
       ratePerUnit,
       purchaseAmount,
@@ -775,12 +1296,21 @@ export class PurchaseService {
     if (dbManager.isUsingPrisma()) {
       const purchase = await prisma.purchase.findUnique({
         where: { id },
-        include: { batches: true },
+        include: { batches: true, batch: true },
       });
       if (!purchase) throw new Error('Purchase not found');
       if (purchase.isArchived) {
         throw new Error(`Purchase ${purchase.purchaseNumber} is already archived.`);
       }
+
+      const linkedBatches = Array.from(
+        new Map(
+          [...(purchase.batches || []), ...(purchase.batch ? [purchase.batch] : [])].map((b) => [
+            b.id,
+            b,
+          ])
+        ).values()
+      );
 
       return prisma.$transaction(async (tx) => {
         const updatedPurchase = await tx.purchase.update({
@@ -792,28 +1322,37 @@ export class PurchaseService {
           },
         });
 
-        for (const b of purchase.batches || []) {
+        for (const b of linkedBatches) {
           if (!b.isArchived) {
-            await tx.batch.update({
-              where: { id: b.id },
-              data: {
-                isArchived: true,
-                archivedAt: new Date(),
-                archivedBy: recordedBy,
-                archiveReason: reason,
-              },
-            });
-
-            await tx.batchEvent.create({
-              data: {
+            const activeOtherPurchases = await tx.purchase.count({
+              where: {
                 batchId: b.id,
-                eventType: 'ARCHIVED',
-                fromStatus: b.processingStatus,
-                toStatus: b.processingStatus,
-                description: `Batch ${b.batchNumber} archived along with ${purchase.purchaseNumber}: ${reason}. Processing history & financial records preserved.`,
-                recordedBy,
+                id: { not: id },
+                OR: [{ isArchived: false }, { isArchived: null }, { isArchived: { isSet: false } }],
               },
             });
+            if (activeOtherPurchases === 0) {
+              await tx.batch.update({
+                where: { id: b.id },
+                data: {
+                  isArchived: true,
+                  archivedAt: new Date(),
+                  archivedBy: recordedBy,
+                  archiveReason: reason,
+                },
+              });
+
+              await tx.batchEvent.create({
+                data: {
+                  batchId: b.id,
+                  eventType: 'ARCHIVED',
+                  fromStatus: b.processingStatus,
+                  toStatus: b.processingStatus,
+                  description: `Batch ${b.batchNumber} archived along with ${purchase.purchaseNumber}: ${reason}. Processing history & financial records preserved.`,
+                  recordedBy,
+                },
+              });
+            }
           }
         }
 
@@ -838,24 +1377,32 @@ export class PurchaseService {
       updatedAt: nowIso,
     };
 
-    for (const b of store.batches.filter((x) => x.purchaseId === id)) {
+    const linkedBatches = store.batches.filter(
+      (x) => x.purchaseId === id || (purchase.batchId && x.id === purchase.batchId)
+    );
+    for (const b of linkedBatches) {
       if (!b.isArchived) {
-        b.isArchived = true;
-        b.archivedAt = nowIso;
-        b.archivedBy = recordedBy;
-        b.archiveReason = reason;
-        b.updatedAt = nowIso;
-        store.batchEvents.push({
-          id: dbManager.generateId(),
-          batchId: b.id,
-          eventType: 'ARCHIVED',
-          fromStatus: b.processingStatus,
-          toStatus: b.processingStatus,
-          quantityChanged: 0,
-          description: `Batch ${b.batchNumber} archived along with ${purchase.purchaseNumber}: ${reason}. Processing history & financial records preserved.`,
-          recordedBy,
-          createdAt: nowIso,
-        });
+        const activeOtherPurchases = store.purchases.filter(
+          (p) => p.batchId === b.id && p.id !== id && !p.isArchived
+        ).length;
+        if (activeOtherPurchases === 0) {
+          b.isArchived = true;
+          b.archivedAt = nowIso;
+          b.archivedBy = recordedBy;
+          b.archiveReason = reason;
+          b.updatedAt = nowIso;
+          store.batchEvents.push({
+            id: dbManager.generateId(),
+            batchId: b.id,
+            eventType: 'ARCHIVED',
+            fromStatus: b.processingStatus,
+            toStatus: b.processingStatus,
+            quantityChanged: 0,
+            description: `Batch ${b.batchNumber} archived along with ${purchase.purchaseNumber}: ${reason}. Processing history & financial records preserved.`,
+            recordedBy,
+            createdAt: nowIso,
+          });
+        }
       }
     }
 
@@ -863,16 +1410,147 @@ export class PurchaseService {
     return store.purchases[idx];
   }
 
-  async delete(id: string) {
+  async delete(id: string, options?: { force?: boolean }) {
+    const force = Boolean(options?.force);
+
     if (dbManager.isUsingPrisma()) {
       const purchase = await prisma.purchase.findUnique({
         where: { id },
-        include: { batches: true },
+        include: { batches: true, batch: true },
       });
       if (!purchase) throw new Error('Purchase not found');
 
-      const linkedBatches = purchase.batches || [];
+      const linkedBatches = Array.from(
+        new Map(
+          [...(purchase.batches || []), ...(purchase.batch ? [purchase.batch] : [])].map((b) => [
+            b.id,
+            b,
+          ])
+        ).values()
+      );
+      if (!force) {
+        for (const b of linkedBatches) {
+          if (b.isCompleted) {
+            throw new BatchConflictError(
+              `Batch ${b.batchNumber} has been marked complete and cannot have purchases deleted.`
+            );
+          }
+          const deps = await inventoryService.getBatchDependencySummary(b.id);
+          if (deps.hasProcessingRecords) {
+            throw new BatchConflictError(
+              'This batch has processing records and cannot be deleted. You can archive this batch instead.'
+            );
+          }
+          if (deps.hasSales) {
+            throw new BatchConflictError(
+              'This batch has sales records and cannot be deleted. You can archive this batch instead.'
+            );
+          }
+        }
+      }
+
+      return prisma.$transaction(async (tx) => {
+        const batchesToDelete: string[] = [];
+        for (const b of linkedBatches) {
+          const otherPurchases = await tx.purchase.findMany({
+            where: {
+              id: { not: id },
+              OR: [
+                { batchId: b.id },
+                ...(b.purchaseId && b.purchaseId !== id ? [{ id: b.purchaseId }] : []),
+              ],
+            },
+            select: { id: true, farmerName: true },
+          });
+          if (otherPurchases.length > 0) {
+            await tx.batch.update({
+              where: { id: b.id },
+              data: {
+                ...(b.purchaseId === id ? { purchaseId: otherPurchases[0].id } : {}),
+                farmerName: formatSharedFarmerSummary(otherPurchases.map((p) => p.farmerName)),
+                initialQuantity: Math.max(0, round2(b.initialQuantity - purchase.tobaccoQuantity)),
+                currentQuantity: Math.max(0, round2(b.currentQuantity - purchase.tobaccoQuantity)),
+              },
+            });
+            await tx.batchEvent.create({
+              data: {
+                batchId: b.id,
+                eventType: 'QUANTITY_ADJUSTMENT',
+                quantityChanged: -purchase.tobaccoQuantity,
+                description: `Removed purchase ${purchase.purchaseNumber} (-${purchase.tobaccoQuantity} ${purchase.quantityUnit}) from shared batch ${b.batchNumber}`,
+              },
+            });
+          } else {
+            if (b.purchaseId === id) {
+              await tx.batch.update({
+                where: { id: b.id },
+                data: { purchaseId: null },
+              });
+            }
+            batchesToDelete.push(b.id);
+          }
+        }
+
+        await tx.purchaseMuttaiItem.deleteMany({ where: { purchaseId: id } });
+        await tx.expense.deleteMany({
+          where: { sourceModule: 'PURCHASES', sourceReferenceId: id },
+        });
+        const deletedPurchase = await tx.purchase.delete({ where: { id } });
+
+        for (const batchIdToRemove of batchesToDelete) {
+          const affectedItems = await tx.processingBatchItem.findMany({
+            where: { sourceBatchId: batchIdToRemove },
+            select: { processingBatchId: true },
+          });
+          const affectedPbIds = Array.from(new Set(affectedItems.map((i) => i.processingBatchId)));
+          await tx.processingBatchItem.deleteMany({ where: { sourceBatchId: batchIdToRemove } });
+
+          for (const pbId of affectedPbIds) {
+            const remainingItems = await tx.processingBatchItem.findMany({
+              where: { processingBatchId: pbId },
+              select: { allocatedQuantity: true },
+            });
+            if (remainingItems.length === 0) {
+              await tx.processingRecord.deleteMany({ where: { processingBatchId: pbId } });
+              await tx.processingBatch.delete({ where: { id: pbId } });
+            } else {
+              const remainingQty = round2(
+                remainingItems.reduce((s, item) => s + (Number(item.allocatedQuantity) || 0), 0)
+              );
+              await tx.processingBatch.update({
+                where: { id: pbId },
+                data: { totalQuantity: remainingQty },
+              });
+            }
+          }
+
+          await tx.processingRecord.updateMany({ where: { batchId: batchIdToRemove }, data: { batchId: null } });
+          await tx.sale.updateMany({ where: { batchId: batchIdToRemove }, data: { batchId: null } });
+          await tx.workerWorkLog.updateMany({ where: { batchId: batchIdToRemove }, data: { batchId: null } });
+          await tx.expense.updateMany({ where: { batchId: batchIdToRemove }, data: { batchId: null } });
+          await tx.batchEvent.deleteMany({ where: { batchId: batchIdToRemove } });
+          await tx.batch.delete({ where: { id: batchIdToRemove } });
+        }
+
+        return deletedPurchase;
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const idx = store.purchases.findIndex((p) => p.id === id);
+    if (idx === -1) throw new Error('Purchase not found');
+    const purchase = store.purchases[idx];
+
+    const linkedBatches = store.batches.filter(
+      (b) => b.purchaseId === id || (purchase.batchId && b.id === purchase.batchId)
+    );
+    if (!force) {
       for (const b of linkedBatches) {
+        if (b.isCompleted) {
+          throw new BatchConflictError(
+            `Batch ${b.batchNumber} has been marked complete and cannot have purchases deleted.`
+          );
+        }
         const deps = await inventoryService.getBatchDependencySummary(b.id);
         if (deps.hasProcessingRecords) {
           throw new BatchConflictError(
@@ -885,44 +1563,63 @@ export class PurchaseService {
           );
         }
       }
-
-      const batchIds = linkedBatches.map((b) => b.id);
-      return prisma.$transaction(async (tx) => {
-        if (batchIds.length > 0) {
-          await tx.batchEvent.deleteMany({ where: { batchId: { in: batchIds } } });
-          await tx.batch.deleteMany({ where: { id: { in: batchIds } } });
-        }
-        await tx.purchaseMuttaiItem.deleteMany({ where: { purchaseId: id } });
-        await tx.expense.deleteMany({
-          where: { sourceModule: 'PURCHASES', sourceReferenceId: id },
-        });
-        return tx.purchase.delete({ where: { id } });
-      });
     }
 
-    const store = dbManager.getRawStore();
-    const idx = store.purchases.findIndex((p) => p.id === id);
-    if (idx === -1) throw new Error('Purchase not found');
-
-    const linkedBatches = store.batches.filter((b) => b.purchaseId === id);
-    for (const b of linkedBatches) {
-      const deps = await inventoryService.getBatchDependencySummary(b.id);
-      if (deps.hasProcessingRecords) {
-        throw new BatchConflictError(
-          'This batch has processing records and cannot be deleted. You can archive this batch instead.'
-        );
-      }
-      if (deps.hasSales) {
-        throw new BatchConflictError(
-          'This batch has sales records and cannot be deleted. You can archive this batch instead.'
-        );
-      }
-    }
-
-    const batchIdSet = new Set(linkedBatches.map((b) => b.id));
     const deleted = store.purchases.splice(idx, 1)[0];
-    store.batches = store.batches.filter((b) => b.purchaseId !== id);
-    store.batchEvents = store.batchEvents.filter((e) => !batchIdSet.has(e.batchId));
+    for (const b of linkedBatches) {
+      const others = store.purchases.filter((p) => p.batchId === b.id || p.id === b.purchaseId);
+      if (others.length > 0) {
+        if (b.purchaseId === id) {
+          b.purchaseId = others[0].id;
+        }
+        b.farmerName = formatSharedFarmerSummary(others.map((p) => p.farmerName));
+        b.initialQuantity = Math.max(0, round2(b.initialQuantity - deleted.tobaccoQuantity));
+        b.currentQuantity = Math.max(0, round2(b.currentQuantity - deleted.tobaccoQuantity));
+      } else {
+        store.batches = store.batches.filter((x) => x.id !== b.id);
+        store.batchEvents = store.batchEvents.filter((e) => e.batchId !== b.id);
+        const affectedPbIds = Array.from(
+          new Set(
+            (store.processingBatchItems || [])
+              .filter((i) => i.sourceBatchId === b.id)
+              .map((i) => i.processingBatchId)
+          )
+        );
+        store.processingBatchItems = (store.processingBatchItems || []).filter(
+          (i) => i.sourceBatchId !== b.id
+        );
+        for (const pbId of affectedPbIds) {
+          const remainingItems = (store.processingBatchItems || []).filter(
+            (i) => i.processingBatchId === pbId
+          );
+          if (remainingItems.length === 0) {
+            store.processingBatches = (store.processingBatches || []).filter((pb) => pb.id !== pbId);
+            store.processingRecords = (store.processingRecords || []).filter(
+              (r) => r.processingBatchId !== pbId
+            );
+          } else {
+            const pbTarget = (store.processingBatches || []).find((pb) => pb.id === pbId);
+            if (pbTarget) {
+              pbTarget.totalQuantity = round2(
+                remainingItems.reduce((s, item) => s + (Number(item.allocatedQuantity) || 0), 0)
+              );
+            }
+          }
+        }
+        (store.processingRecords || []).forEach((r) => {
+          if (r.batchId === b.id) r.batchId = undefined as any;
+        });
+        (store.sales || []).forEach((s) => {
+          if (s.batchId === b.id) s.batchId = undefined as any;
+        });
+        (store.workerWorkLogs || []).forEach((w) => {
+          if (w.batchId === b.id) w.batchId = undefined as any;
+        });
+        (store.expenses || []).forEach((e) => {
+          if (e.batchId === b.id) e.batchId = undefined as any;
+        });
+      }
+    }
     store.purchaseMuttaiItems = (store.purchaseMuttaiItems || []).filter(
       (m) => m.purchaseId !== id
     );

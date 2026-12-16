@@ -1,5 +1,6 @@
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
+import { purchaseService } from './purchase.service.js';
 
 export class FarmerService {
   async getAll(query?: { search?: string; village?: string }) {
@@ -152,16 +153,28 @@ export class FarmerService {
 
   async delete(id: string) {
     if (dbManager.isUsingPrisma()) {
+      const farmer = await prisma.farmer.findUnique({
+        where: { id },
+        include: { purchases: { select: { id: true } } },
+      });
+      if (!farmer) throw new Error('Farmer not found');
+
+      for (const p of farmer.purchases) {
+        await purchaseService.delete(p.id, { force: true });
+      }
       return prisma.farmer.delete({ where: { id } });
     }
     const store = dbManager.getRawStore();
-    const idx = store.farmers.findIndex((f) => f.id === id);
-    if (idx !== -1) {
-      const deleted = store.farmers.splice(idx, 1)[0];
-      dbManager.persist();
-      return deleted;
+    const farmer = store.farmers.find((f) => f.id === id);
+    if (!farmer) throw new Error('Farmer not found');
+    const purchaseIds = store.purchases.filter((p) => p.farmerId === id).map((p) => p.id);
+    for (const pid of purchaseIds) {
+      await purchaseService.delete(pid, { force: true });
     }
-    throw new Error('Farmer not found');
+    const idx = store.farmers.findIndex((f) => f.id === id);
+    const deleted = store.farmers.splice(idx, 1)[0];
+    dbManager.persist();
+    return deleted;
   }
 
   private formatFarmerWithStats(farmer: any) {

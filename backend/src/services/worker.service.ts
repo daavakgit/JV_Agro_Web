@@ -688,6 +688,7 @@ export class WorkerService {
     unitsCount: number;
     rateApplied?: number;
     totalEarnings?: number;
+    batchId?: string;
     notes?: string;
   }) {
     const unitsCount = Number(data.unitsCount);
@@ -712,27 +713,100 @@ export class WorkerService {
       data.totalEarnings !== undefined && !isNaN(Number(data.totalEarnings))
         ? Number(data.totalEarnings)
         : unitsCount * rateApplied;
+    const requestedBatchId = data.batchId?.trim() || null;
 
     if (dbManager.isUsingPrisma()) {
-      return prisma.workerWorkLog.create({
-        data: {
-          workerId: data.workerId,
-          workerName: worker.name,
-          date: new Date(data.date),
-          workTypeId: resolvedWorkTypeId,
-          workType: resolvedWorkTypeName,
-          unitsCount,
-          rateApplied,
-          totalEarnings,
-          notes: data.notes || null,
-          salaryId: null,
-          salaryNumber: null,
-          isLocked: false,
-        },
+      let resolvedBatchNumber: string | null = null;
+      if (requestedBatchId) {
+        const batch = await prisma.batch.findUnique({ where: { id: requestedBatchId } });
+        if (!batch) throw new Error('Selected Shared Batch not found.');
+        if (batch.isArchived) {
+          throw new Error(`Batch ${batch.batchNumber} is archived and cannot receive work logs.`);
+        }
+        if (batch.isCompleted) {
+          throw new Error(`Batch ${batch.batchNumber} is already completed and locked for processing.`);
+        }
+        resolvedBatchNumber = batch.batchNumber;
+      }
+
+      return prisma.$transaction(async (tx) => {
+        const created = await tx.workerWorkLog.create({
+          data: {
+            workerId: data.workerId,
+            workerName: worker.name,
+            date: new Date(data.date),
+            workTypeId: resolvedWorkTypeId,
+            workType: resolvedWorkTypeName,
+            unitsCount,
+            rateApplied,
+            totalEarnings,
+            batchId: requestedBatchId,
+            batchNumber: resolvedBatchNumber,
+            notes: data.notes || null,
+            salaryId: null,
+            salaryNumber: null,
+            isLocked: false,
+          },
+        });
+
+        if (requestedBatchId && resolvedBatchNumber) {
+          const batch = await tx.batch.findUnique({ where: { id: requestedBatchId } });
+          if (batch && batch.processingStatus === 'Stored in Warehouse') {
+            await tx.batch.update({
+              where: { id: requestedBatchId },
+              data: { processingStatus: 'In Processing' },
+            });
+          }
+          await tx.batchEvent.create({
+            data: {
+              batchId: requestedBatchId,
+              eventType: 'PROCESSING',
+              fromStatus: batch?.processingStatus || null,
+              toStatus:
+                batch?.processingStatus === 'Stored in Warehouse'
+                  ? 'In Processing'
+                  : batch?.processingStatus || 'In Processing',
+              description: `Logged ${resolvedWorkTypeName} work (${unitsCount} units • ₹${totalEarnings}) by ${worker.name}`,
+              recordedBy: 'Admin',
+            },
+          });
+        }
+
+        return created;
       });
     }
 
     const store = dbManager.getRawStore();
+    let resolvedBatchNumber: string | null = null;
+    if (requestedBatchId) {
+      const batchIdx = store.batches.findIndex((b) => b.id === requestedBatchId);
+      if (batchIdx === -1) throw new Error('Selected Shared Batch not found.');
+      const batch = store.batches[batchIdx];
+      if (batch.isArchived) {
+        throw new Error(`Batch ${batch.batchNumber} is archived and cannot receive work logs.`);
+      }
+      if (batch.isCompleted) {
+        throw new Error(`Batch ${batch.batchNumber} is already completed and locked for processing.`);
+      }
+      resolvedBatchNumber = batch.batchNumber;
+      const prevStatus = batch.processingStatus;
+      if (batch.processingStatus === 'Stored in Warehouse') {
+        batch.processingStatus = 'In Processing';
+        batch.updatedAt = new Date().toISOString();
+      }
+      store.batchEvents.push({
+        id: dbManager.generateId(),
+        batchId: requestedBatchId,
+        eventType: 'PROCESSING',
+        fromStatus: prevStatus,
+        toStatus: batch.processingStatus,
+        quantityChanged: 0,
+        description: `Logged ${resolvedWorkTypeName} work (${unitsCount} units • ₹${totalEarnings}) by ${worker.name}`,
+        recordedBy: 'Admin',
+        createdAt: new Date().toISOString(),
+      });
+    }
+
     const newLog = {
       id: dbManager.generateId(),
       workerId: data.workerId,
@@ -743,6 +817,8 @@ export class WorkerService {
       unitsCount,
       rateApplied,
       totalEarnings,
+      batchId: requestedBatchId,
+      batchNumber: resolvedBatchNumber,
       notes: data.notes || '',
       salaryId: null,
       salaryNumber: null,

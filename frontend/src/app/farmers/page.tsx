@@ -43,6 +43,8 @@ export default function FarmersPage() {
 
   // View Details Modal
   const [viewing, setViewing] = useState<any>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [viewLoading, setViewLoading] = useState(false);
 
   const fetchFarmers = async () => {
@@ -119,14 +121,25 @@ export default function FarmersPage() {
     }
   };
 
-  const handleDelete = async (farmer: any) => {
-    if (!confirm(`Delete farmer "${farmer.name}"? This action cannot be undone.`)) return;
+  const handleDelete = (farmer: any) => {
+    setError('');
+    setDeleteTarget(farmer);
+  };
+
+  const confirmDeleteFarmer = async () => {
+    if (!deleteTarget) return;
+    setDeleteSubmitting(true);
+    setError('');
     try {
-      await api.delete(`/farmers/${farmer.id}`);
-      setSuccess(`Farmer "${farmer.name}" removed.`);
+      await api.delete(`/farmers/${deleteTarget.id}`);
+      setSuccess(`Farmer "${deleteTarget.name}" removed.`);
+      setDeleteTarget(null);
       fetchFarmers();
     } catch (err) {
       setError(getErrorMessage(err));
+      setDeleteTarget(null);
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -532,6 +545,44 @@ export default function FarmersPage() {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      {/* Confirm Delete Farmer Modal */}
+      <Modal
+        isOpen={!!deleteTarget}
+        onClose={() => !deleteSubmitting && setDeleteTarget(null)}
+        title="Delete Farmer"
+        subtitle={deleteTarget?.name}
+        headerIcon={<Trash2 className="w-5 h-5" />}
+        size="sm"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-[#202B24]">
+              Are you sure you want to permanently delete{' '}
+              <span className="font-semibold text-[#0B2B20]">{deleteTarget.name}</span>?
+              This will also remove any linked procurement purchases and adjust inventory batches.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={deleteSubmitting}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={deleteSubmitting}
+                onClick={confirmDeleteFarmer}
+              >
+                Confirm Delete
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </AppLayout>
   );

@@ -47,6 +47,7 @@ export const logWorkSchema = z.object({
   workType: z.string().min(1, 'Work type is required'),
   unitsCount: z.number().positive('Units / days count must be greater than zero'),
   rateApplied: z.number().nonnegative().optional(),
+  batchId: z.string().optional(),
   notes: z.string().optional(),
 });
 

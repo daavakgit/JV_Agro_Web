@@ -44,9 +44,20 @@ model Purchase {
   farmer            Farmer   @relation(fields: [farmerId], references: [id])
   farmerName        String
   purchaseDate      DateTime
-  tobaccoQuantity   Float
-  muttaiCount       Int                @default(0)
-  quantityUnit      String             @default("Kg")
+  tobaccoQuantity     Float
+  muttaiCount         Int                  @default(0)
+  grossWeight         Float                @default(0)
+  clothWeightPerMuttai Float               @default(2)
+  totalClothDeduction Float                @default(0)
+  raasiMuttaiCount    Int                  @default(0)
+  raasiNetWeightKg    Float                @default(0)
+  raasiRatePerUnit    Float                @default(0)
+  raasiAmount         Float                @default(0)
+  kurusuMuttaiCount   Int                  @default(0)
+  kurusuNetWeightKg   Float                @default(0)
+  kurusuRatePerUnit   Float                @default(0)
+  kurusuAmount        Float                @default(0)
+  quantityUnit        String               @default("Kg")
   ratePerUnit       Float
   purchaseAmount    Float
   transportCost     Float              @default(0)
@@ -57,30 +68,37 @@ model Purchase {
   paymentStatus     String             @default("PENDING") // PAID, PARTIAL, PENDING
   amountPaid        Float              @default(0)
   remainingPayment  Float              @default(0)
-  notes             String?
-  isArchived        Boolean?           @default(false)
-  archivedAt        DateTime?
-  archiveReason     String?
-  muttaiItems       PurchaseMuttaiItem[]
-  batches           Batch[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  notes                String?
+  batchId              String?              @db.ObjectId
+  batch                Batch?               @relation("SharedBatchPurchases", fields: [batchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  batchNumber          String?
+  isArchived           Boolean?             @default(false)
+  archivedAt           DateTime?
+  archiveReason        String?
+  muttaiItems          PurchaseMuttaiItem[]
+  batches              Batch[]              @relation("LegacyPurchaseBatch")
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
 }
 
 model PurchaseMuttaiItem {
-  id         String   @id @default(auto()) @map("_id") @db.ObjectId
-  purchaseId String   @db.ObjectId
-  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
-  muttaiNo   Int
-  weightKg   Float
-  createdAt  DateTime @default(now())
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  purchaseId    String   @db.ObjectId
+  purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  muttaiNo      Int
+  muttaiType    String   @default("RAASI") // RAASI, KURUSU
+  weightKg      Float
+  grossWeightKg Float    @default(0)
+  clothWeightKg Float    @default(2)
+  netWeightKg   Float    @default(0)
+  createdAt     DateTime @default(now())
 }
 
 model Batch {
   id                      String                @id @default(auto()) @map("_id") @db.ObjectId
   batchNumber             String                @unique
   purchaseId              String?               @db.ObjectId
-  purchase                Purchase?             @relation(fields: [purchaseId], references: [id])
+  purchase                Purchase?             @relation("LegacyPurchaseBatch", fields: [purchaseId], references: [id])
   farmerName              String
   purchaseDate            DateTime
   initialQuantity         Float
@@ -91,13 +109,20 @@ model Batch {
   isProcessedOutput       Boolean               @default(false)
   sourceProcessingBatchId String?               @db.ObjectId
   notes                   String?
+  isCompleted             Boolean?              @default(false)
+  completedAt             DateTime?
+  completedBy             String?
+  completionNotes         String?
   isArchived              Boolean?              @default(false)
   archivedAt              DateTime?
   archivedBy              String?
   archiveReason           String?
+  purchases               Purchase[]            @relation("SharedBatchPurchases")
   processingRecords       ProcessingRecord[]
   processingBatchItems    ProcessingBatchItem[]
+  workLogs                WorkerWorkLog[]
   sales                   Sale[]
+  expenses                Expense[]
   batchEvents             BatchEvent[]
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
@@ -212,10 +237,13 @@ model WorkerWorkLog {
   date          DateTime
   workTypeId    String?  @db.ObjectId
   workType      String
-  unitsCount    Float    @default(0)
+  unitsCount    Float         @default(0)
   rateApplied   Float
   totalEarnings Float
   notes         String?
+  batchId       String?       @db.ObjectId
+  batch         Batch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchNumber   String?
   salaryId      String?       @db.ObjectId
   weeklySalary  WeeklySalary? @relation(fields: [salaryId], references: [id], onDelete: SetNull)
   salaryNumber  String?
@@ -329,6 +357,8 @@ model Expense {
   category           String
   amount             Float
   description        String
+  batchId            String?  @db.ObjectId
+  batch              Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
   relatedBatchNumber String?
   paymentMethod      String   @default("CASH")
   isAutoGenerated    Boolean  @default(false)

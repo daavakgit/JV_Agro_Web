@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
 import { BrandLogo } from '@/components/brand/BrandLogo';
+import { SplashScreen } from '@/components/brand/SplashScreen';
 import { CinematicTractor } from '@/components/cinematic/CinematicTractor';
 import { MagneticWrapper } from '@/components/cinematic/MagneticButton';
 import { FloatingBotanicals } from '@/components/cinematic/FloatingBotanicals';
@@ -67,9 +69,42 @@ const PLATFORM_FEATURES = [
 ];
 
 export default function LandingPage() {
-  const { user, isWorker } = useAuth();
+  const router = useRouter();
+  const { user, loading: authLoading, isWorker } = useAuth();
+  const [splashState, setSplashState] = useState<'checking' | 'playing' | 'dismissed'>('checking');
+  const [splashFinished, setSplashFinished] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [demoOpen, setDemoOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      const seen = sessionStorage.getItem('jv_agro_splash_seen') === '1';
+      setSplashState(seen ? 'dismissed' : 'playing');
+    } catch {
+      setSplashState('playing');
+    }
+  }, []);
+
+  const handleSplashFinish = useCallback(() => {
+    try {
+      sessionStorage.setItem('jv_agro_splash_seen', '1');
+    } catch {
+      // ignore storage errors
+    }
+    setSplashFinished(true);
+  }, []);
+
+  useEffect(() => {
+    if (!splashFinished || authLoading) return;
+    const targetRoute = user
+      ? isWorker
+        ? user.mustChangePassword
+          ? '/worker/change-password'
+          : '/worker'
+        : '/dashboard'
+      : '/login';
+    router.replace(targetRoute);
+  }, [splashFinished, authLoading, user, isWorker, router]);
 
   const { scrollY } = useScroll();
   const heroBgY = useTransform(scrollY, [0, 800], [0, 95]);
@@ -86,6 +121,12 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-[#052E24] text-[#F4F7F5] overflow-x-clip">
+      {splashState === 'checking' && (
+        <div className="fixed inset-0 z-[9999] bg-[#041D14]" aria-hidden="true" />
+      )}
+      {splashState === 'playing' && (
+        <SplashScreen onFinish={handleSplashFinish} />
+      )}
       {/* TOP TRANSPARENT DARK-GREEN NAVIGATION BAR */}
       <header className="fixed top-0 inset-x-0 z-50 bg-[#052E24]/60 backdrop-blur-md border-b border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[74px] flex items-center justify-between gap-4">

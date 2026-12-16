@@ -12,5 +12,6 @@ router.get('/sales', requirePermission('reports'), reportsController.getSales);
 router.get('/salaries', requirePermission('reports'), reportsController.getSalaries);
 router.get('/processing', requirePermission('reports'), reportsController.getProcessing);
 router.get('/karuppatti', requirePermission('reports'), reportsController.getKaruppatti);
+router.get('/batches', requirePermission('reports'), reportsController.getBatches);
 
 export default router;

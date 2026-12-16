@@ -65,6 +65,7 @@ const formatMethodLabel = (method?: string) => {
 export default function SalesPage() {
   const prefersReduced = useReducedMotion();
   const [sales, setSales] = useState<any[]>([]);
+  const [openBatches, setOpenBatches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filters & Pagination
@@ -86,6 +87,7 @@ export default function SalesPage() {
   const muttaiInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [pendingFocusMuttaiId, setPendingFocusMuttaiId] = useState<string | null>(null);
   const [form, setForm] = useState({
+    batchId: '',
     customerName: '',
     customerPhone: '',
     saleDate: toInputDate(),
@@ -116,8 +118,12 @@ export default function SalesPage() {
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
 
-      const saleRes = await api.get('/sales', { params });
+      const [saleRes, batRes] = await Promise.all([
+        api.get('/sales', { params }),
+        api.get('/inventory', { params: { openOnly: true } }).catch(() => ({ data: { data: [] } })),
+      ]);
       setSales(saleRes.data.data || []);
+      setOpenBatches(batRes.data?.data || []);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -133,7 +139,9 @@ export default function SalesPage() {
   const openCreateModal = () => {
     setFormError('');
     setMuttaiRows([createEmptyMuttaiRow()]);
+    const stockedBatches = openBatches.filter((b) => Number(b.currentQuantity) > 0);
     setForm({
+      batchId: stockedBatches[0]?.id || '',
       customerName: '',
       customerPhone: '',
       saleDate: toInputDate(),
@@ -246,6 +254,7 @@ export default function SalesPage() {
     setSubmitting(true);
     try {
       const res = await api.post('/sales', {
+        batchId: form.batchId || undefined,
         saleDate: form.saleDate,
         customerName: form.customerName.trim(),
         customerPhone: form.customerPhone.trim(),
@@ -564,6 +573,11 @@ export default function SalesPage() {
                             >
                               {s.invoiceNumber}
                             </button>
+                            {s.batchNumber && (
+                              <div className="text-[10px] font-mono font-semibold text-[#8E6C32] mt-0.5">
+                                {s.batchNumber}
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-4 text-[#6A7870] whitespace-nowrap">
                             {formatDate(s.saleDate)}
@@ -677,7 +691,23 @@ export default function SalesPage() {
             <AlertBanner type="error" message={formError} onDismiss={() => setFormError('')} />
           )}
 
-          {/* Buyer & Rate Details (No Batch Selection Needed) */}
+          {/* Shared Batch Source Selection */}
+          <Select
+            label="Shared Tobacco Batch (Deducts from Inventory & Links Sales History)"
+            value={form.batchId}
+            onChange={(e) => setForm({ ...form, batchId: e.target.value })}
+            options={[
+              { value: '', label: '-- Unlinked Wholesale Sale (No Batch Stock Deduction) --' },
+              ...openBatches
+                .filter((b) => Number(b.currentQuantity) > 0)
+                .map((b) => ({
+                  value: b.id,
+                  label: `${b.batchNumber} — ${b.farmerName} (${formatNumber(b.currentQuantity)} ${b.quantityUnit} available)`,
+                })),
+            ]}
+          />
+
+          {/* Buyer & Rate Details */}
           <motion.div
             initial={prefersReduced ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}

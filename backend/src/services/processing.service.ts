@@ -40,6 +40,7 @@ export interface StageWorkerLogInput {
   unitsCount: number;
   rateApplied?: number;
   totalSalary?: number;
+  batchId?: string;
   notes?: string;
 }
 
@@ -49,6 +50,7 @@ export interface UpdateStageWorkerLogInput {
   unitsCount?: number;
   rateApplied?: number;
   totalSalary?: number;
+  batchId?: string;
   notes?: string;
 }
 
@@ -1031,6 +1033,7 @@ export class ProcessingService {
     workerId?: string;
     workerType?: string;
     status?: string;
+    batchId?: string;
     search?: string;
     startDate?: string;
     endDate?: string;
@@ -1078,6 +1081,8 @@ export class ProcessingService {
           rateApplied: Number(l.rateApplied) || 0,
           totalEarnings: Number(l.totalEarnings) || 0,
           isSettled,
+          batchId: l.batchId || null,
+          batchNumber: l.batchNumber || null,
           salaryId: l.salaryId || null,
           salaryNumber: l.salaryNumber || l.weeklySalary?.salaryNumber || null,
           notes: l.notes || '',
@@ -1086,8 +1091,11 @@ export class ProcessingService {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    // Apply shared non-stage filters (date, worker, category, status, search)
+    // Apply shared non-stage filters (date, worker, category, status, batch, search)
     let scoped = mapped;
+    if (query?.batchId) {
+      scoped = scoped.filter((e) => e.batchId === query.batchId);
+    }
     if (query?.workerId) {
       scoped = scoped.filter((e) => e.workerId === query.workerId);
     }
@@ -1113,6 +1121,7 @@ export class ProcessingService {
           e.stage.toLowerCase().includes(q) ||
           e.rawWorkType.toLowerCase().includes(q) ||
           (e.salaryNumber && e.salaryNumber.toLowerCase().includes(q)) ||
+          (e.batchNumber && e.batchNumber.toLowerCase().includes(q)) ||
           (e.notes && e.notes.toLowerCase().includes(q))
       );
     }
@@ -1189,7 +1198,7 @@ export class ProcessingService {
       throw new Error('Worker salary amount cannot be negative.');
     }
 
-    // Store directly as WorkerWorkLog so Workforce & Weekly Salary Management sync automatically
+    // Store directly as WorkerWorkLog linked to optional Shared Batch ID so Workforce, Inventory & Weekly Salary sync automatically
     return workerService.logWork({
       workerId: data.workerId,
       date: data.processingDate,
@@ -1197,6 +1206,7 @@ export class ProcessingService {
       unitsCount,
       rateApplied: data.rateApplied,
       totalEarnings: data.totalSalary,
+      batchId: data.batchId,
       notes: data.notes,
     });
   }
@@ -1209,6 +1219,21 @@ export class ProcessingService {
         throw new Error(
           `This entry is already settled in salary slip ${existing.salaryNumber || ''} and cannot be edited.`
         );
+      }
+
+      let batchFields: { batchId?: string | null; batchNumber?: string | null } = {};
+      if (data.batchId !== undefined) {
+        const cleanBatchId = data.batchId.trim();
+        if (cleanBatchId) {
+          const batch = await prisma.batch.findUnique({ where: { id: cleanBatchId } });
+          if (!batch) throw new Error('Selected Shared Batch not found.');
+          if (batch.isCompleted) {
+            throw new Error(`Batch ${batch.batchNumber} is completed and cannot be modified.`);
+          }
+          batchFields = { batchId: batch.id, batchNumber: batch.batchNumber };
+        } else {
+          batchFields = { batchId: null, batchNumber: null };
+        }
       }
 
       const nextUnits =
@@ -1233,6 +1258,7 @@ export class ProcessingService {
           unitsCount: nextUnits,
           rateApplied: nextRate,
           totalEarnings: nextEarnings,
+          ...batchFields,
           ...(data.notes !== undefined ? { notes: data.notes.trim() || null } : {}),
         },
       });
@@ -1246,6 +1272,21 @@ export class ProcessingService {
       throw new Error(
         `This entry is already settled in salary slip ${existing.salaryNumber || ''} and cannot be edited.`
       );
+    }
+
+    let batchFields: { batchId?: string | null; batchNumber?: string | null } = {};
+    if (data.batchId !== undefined) {
+      const cleanBatchId = data.batchId.trim();
+      if (cleanBatchId) {
+        const batch = store.batches.find((b) => b.id === cleanBatchId);
+        if (!batch) throw new Error('Selected Shared Batch not found.');
+        if (batch.isCompleted) {
+          throw new Error(`Batch ${batch.batchNumber} is completed and cannot be modified.`);
+        }
+        batchFields = { batchId: batch.id, batchNumber: batch.batchNumber };
+      } else {
+        batchFields = { batchId: null, batchNumber: null };
+      }
     }
 
     const nextUnits =
@@ -1269,6 +1310,7 @@ export class ProcessingService {
       unitsCount: nextUnits,
       rateApplied: nextRate,
       totalEarnings: nextEarnings,
+      ...batchFields,
       ...(data.notes !== undefined ? { notes: data.notes.trim() } : {}),
       updatedAt: new Date().toISOString(),
     };

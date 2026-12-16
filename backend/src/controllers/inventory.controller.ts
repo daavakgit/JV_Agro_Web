@@ -94,10 +94,27 @@ export class InventoryController {
     }
   }
 
+  async completeBatch(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const completed = await inventoryService.completeBatch(String(req.params.id), {
+        completionNotes: req.body?.completionNotes,
+        recordedBy: req.user?.name || 'Admin',
+      });
+      res.status(200).json({
+        success: true,
+        message: `Batch ${completed.batchNumber} marked as Complete.`,
+        data: completed,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
   async delete(req: Request, res: Response): Promise<void> {
     try {
-      await inventoryService.delete(String(req.params.id));
-      res.status(200).json({ success: true, message: 'Unused batch deleted successfully' });
+      const force = String(req.query.force) === 'true';
+      await inventoryService.delete(String(req.params.id), { force });
+      res.status(200).json({ success: true, message: 'Batch deleted successfully' });
     } catch (error: any) {
       const status = error instanceof BatchConflictError ? 409 : 400;
       res.status(status).json({ success: false, message: error.message });

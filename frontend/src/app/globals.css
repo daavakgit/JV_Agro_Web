@@ -144,12 +144,16 @@
 
 /* Print Styles for Invoices, Payslips, and Business Reports */
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   .no-print {
     display: none !important;
   }
   body {
     background: #FFFFFF !important;
-    color: #000000 !important;
+    color: #0B2B20 !important;
   }
   .print-container {
     box-shadow: none !important;

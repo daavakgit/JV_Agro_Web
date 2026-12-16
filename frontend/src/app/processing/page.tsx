@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import {
   formatCurrency,
@@ -36,6 +37,7 @@ import {
   Trash2,
   Lock,
   RotateCcw,
+  Layers,
 } from 'lucide-react';
 
 const PROCESSING_PAGE_SIZE = 10;
@@ -50,6 +52,7 @@ const STAGE_ORDER_MAP: Record<string, number> = {
 };
 
 export default function ProcessingPage() {
+  const prefersReduced = useReducedMotion();
   const [stageCards, setStageCards] = useState<any[]>([]);
   const [totals, setTotals] = useState({
     totalWorkerSalary: 0,
@@ -61,12 +64,14 @@ export default function ProcessingPage() {
   });
   const [entries, setEntries] = useState<any[]>([]);
   const [workers, setWorkers] = useState<any[]>([]);
+  const [batches, setBatches] = useState<any[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('');
   const [workerTypeFilter, setWorkerTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [batchFilter, setBatchFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -89,6 +94,7 @@ export default function ProcessingPage() {
     unitsCount: '1',
     rateApplied: '',
     totalSalary: '',
+    batchId: '',
     notes: '',
   });
 
@@ -99,13 +105,15 @@ export default function ProcessingPage() {
       if (stageFilter) params.stage = stageFilter;
       if (workerTypeFilter) params.workerType = workerTypeFilter;
       if (statusFilter) params.status = statusFilter;
+      if (batchFilter) params.batchId = batchFilter;
       if (search.trim()) params.search = search.trim();
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
 
-      const [stageRes, workersRes] = await Promise.all([
+      const [stageRes, workersRes, batchRes] = await Promise.all([
         api.get('/processing/stage-workers', { params }),
         api.get('/workers'),
+        api.get('/inventory').catch(() => ({ data: { data: [] } })),
       ]);
 
       const payload = stageRes.data.data || {};
@@ -122,6 +130,7 @@ export default function ProcessingPage() {
       );
       setEntries(payload.entries || []);
       setWorkers(workersRes.data.data || []);
+      setBatches(batchRes.data?.data || []);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -132,9 +141,10 @@ export default function ProcessingPage() {
   useEffect(() => {
     setPage(1);
     fetchData();
-  }, [stageFilter, workerTypeFilter, statusFilter, startDate, endDate]);
+  }, [stageFilter, workerTypeFilter, statusFilter, batchFilter, startDate, endDate]);
 
   const activeWorkers = workers.filter((w) => w.status === 'ACTIVE');
+  const openBatches = batches.filter((b) => !b.isArchived && !b.isCompleted);
 
   const openAddModal = (defaultStage?: string) => {
     const firstWorker = activeWorkers[0] || workers[0] || null;
@@ -150,6 +160,7 @@ export default function ProcessingPage() {
       unitsCount: String(units),
       rateApplied: firstWorker ? String(rate) : '0',
       totalSalary: firstWorker ? String(units * rate) : '0',
+      batchId: batchFilter || '',
       notes: '',
     });
     setModalOpen(true);
@@ -175,6 +186,7 @@ export default function ProcessingPage() {
       unitsCount: String(entry.unitsCount),
       rateApplied: String(entry.rateApplied),
       totalSalary: String(entry.totalEarnings),
+      batchId: entry.batchId || '',
       notes: entry.notes || '',
     });
     setModalOpen(true);
@@ -234,6 +246,7 @@ export default function ProcessingPage() {
           unitsCount: units,
           rateApplied: rate,
           totalSalary: totalSal,
+          batchId: form.batchId || '',
           notes: form.notes,
         });
         setSuccess(`Updated worker salary entry under stage "${form.processingStage}".`);
@@ -245,6 +258,7 @@ export default function ProcessingPage() {
           unitsCount: units,
           rateApplied: rate,
           totalSalary: totalSal,
+          batchId: form.batchId || undefined,
           notes: form.notes,
         });
         setSuccess(
@@ -284,6 +298,7 @@ export default function ProcessingPage() {
     setStageFilter('');
     setWorkerTypeFilter('');
     setStatusFilter('');
+    setBatchFilter('');
     setStartDate('');
     setEndDate('');
     setPage(1);
@@ -297,52 +312,95 @@ export default function ProcessingPage() {
     currentPage * PROCESSING_PAGE_SIZE
   );
 
+  const kpiAnim = (delay = 0) =>
+    prefersReduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 12 },
+          animate: { opacity: 1, y: 0 },
+          whileHover: { y: -4, scale: 1.015 },
+          transition: { duration: 0.34, delay, ease: [0.22, 1, 0.36, 1] },
+        };
+
   return (
-    <AppLayout pageTitle="Processing Management">
-      <PageHeader
-        title="Processing Stage Worker Salary"
-        description="Calculate and log worker salaries directly across the 6 processing stages — no batch calculations required. Synced automatically with Workers & Weekly Salaries."
-        actions={
-          <Button onClick={() => openAddModal()}>
-            <Plus className="w-4 h-4" />
-            Log Stage Worker Salary
-          </Button>
-        }
-      />
+    <AppLayout pageTitle="Processing Management" backdrop="luxury-ivory">
+      <motion.div
+        initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+      >
+        <PageHeader
+          title="Processing Stage Worker Salary"
+          description="Calculate and log worker salaries directly across the 6 processing stages — no batch calculations required. Synced automatically with Workers & Weekly Salaries."
+          actions={
+            <Button
+              onClick={() => openAddModal()}
+              className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] text-white shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 transition-all"
+            >
+              <Plus className="w-4 h-4 text-[#F6E6C6]" />
+              Log Stage Worker Salary
+            </Button>
+          }
+        />
+      </motion.div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />}
 
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard
-          title="Total Stage Worker Salary"
-          value={formatCurrency(totals.totalWorkerSalary)}
-          subtitle={`${totals.totalEntries} stage work log(s)`}
-          icon={IndianRupee}
-          accent="dark"
-        />
-        <StatCard
-          title="Pending Weekly Payout"
-          value={formatCurrency(totals.pendingWorkerSalary)}
-          subtitle="Unsettled worker earnings"
-          icon={Clock}
-          accent="gold"
-        />
-        <StatCard
-          title="Settled Worker Salary"
-          value={formatCurrency(totals.settledWorkerSalary)}
-          subtitle="Locked in salary statements"
-          icon={CheckCircle2}
-          accent="green"
-        />
-        <StatCard
-          title="Workers in Processing"
-          value={totals.uniqueWorkersCount}
-          subtitle={`${formatNumber(totals.totalUnits)} total units/days`}
-          icon={Users}
-          accent="dark"
-        />
+        <motion.div {...kpiAnim(0.03)}>
+          <StatCard
+            title="Total Stage Worker Salary"
+            value={formatCurrency(totals.totalWorkerSalary)}
+            numericValue={Number(totals.totalWorkerSalary) || 0}
+            formatter={(v) => formatCurrency(Math.round(v))}
+            subtitle={`${totals.totalEntries} stage work log(s)`}
+            icon={IndianRupee}
+            accent="dark"
+            variant="deep-emerald"
+            showSparkline
+          />
+        </motion.div>
+        <motion.div {...kpiAnim(0.08)}>
+          <StatCard
+            title="Pending Weekly Payout"
+            value={formatCurrency(totals.pendingWorkerSalary)}
+            numericValue={Number(totals.pendingWorkerSalary) || 0}
+            formatter={(v) => formatCurrency(Math.round(v))}
+            subtitle="Unsettled worker earnings"
+            icon={Clock}
+            accent="gold"
+            variant="gold"
+            showSparkline
+          />
+        </motion.div>
+        <motion.div {...kpiAnim(0.13)}>
+          <StatCard
+            title="Settled Worker Salary"
+            value={formatCurrency(totals.settledWorkerSalary)}
+            numericValue={Number(totals.settledWorkerSalary) || 0}
+            formatter={(v) => formatCurrency(Math.round(v))}
+            subtitle="Locked in salary statements"
+            icon={CheckCircle2}
+            accent="green"
+            variant="emerald"
+            showSparkline
+          />
+        </motion.div>
+        <motion.div {...kpiAnim(0.18)}>
+          <StatCard
+            title="Workers in Processing"
+            value={totals.uniqueWorkersCount}
+            numericValue={Number(totals.uniqueWorkersCount) || 0}
+            formatter={(v) => formatNumber(Math.round(v))}
+            subtitle={`${formatNumber(totals.totalUnits)} total units/days`}
+            icon={Users}
+            accent="dark"
+            showSparkline
+            glass
+          />
+        </motion.div>
       </div>
 
       {/* 6 Ordered Processing Stage Cards */}
@@ -358,280 +416,335 @@ export default function ProcessingPage() {
               workerCount: 0,
               entryCount: 0,
             }))
-        ).map((card) => {
+        ).map((card, idx) => {
           const active = stageFilter === card.stage;
           return (
-            <button
+            <motion.button
               key={card.stage}
               type="button"
+              initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              whileHover={prefersReduced ? undefined : { y: -3, scale: 1.015 }}
+              whileTap={prefersReduced ? undefined : { scale: 0.985 }}
+              transition={{ duration: 0.28, delay: 0.05 + idx * 0.035 }}
               onClick={() => setStageFilter(active ? '' : card.stage)}
-              className={`text-left p-3.5 rounded-xl border transition-all duration-200 active:scale-[0.98] ${
+              className={`relative overflow-hidden text-left p-3.5 rounded-2xl border transition-all duration-200 ${
                 active
-                  ? 'bg-[#245C3A] text-white border-[#173F2A] shadow-sm'
-                  : 'bg-white text-[#202B24] border-[#E5E9E2] hover:border-[#245C3A]/40'
+                  ? 'bg-gradient-to-br from-[#0B2B20] via-[#124A35] to-[#176B45] text-white border-[#C5A46D] shadow-[0_12px_24px_-8px_rgba(11,43,32,0.45)]'
+                  : 'bg-white text-[#0B2B20] border-[#DFDCD0] shadow-[0_4px_14px_-6px_rgba(11,43,32,0.12)] hover:border-[#C5A46D]/80 hover:shadow-[0_10px_22px_-8px_rgba(197,164,109,0.28)]'
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center justify-between gap-1.5">
                 <span
                   className={`text-[11px] font-bold truncate ${
-                    active ? 'text-[#D4A84B]' : 'text-[#245C3A]'
+                    active ? 'text-[#F6E6C6]' : 'text-[#176B45]'
                   }`}
                 >
                   {card.order}. {card.stage}
                 </span>
+                <span
+                  className={`inline-flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold shrink-0 ${
+                    active
+                      ? 'bg-[#C5A46D]/25 text-[#F6E6C6] border border-[#C5A46D]/45'
+                      : 'bg-[#E8EFE9] text-[#176B45]'
+                  }`}
+                >
+                  {card.order}
+                </span>
               </div>
-              <p className="text-lg font-bold mt-1">{formatCurrency(card.totalSalary)}</p>
-              <p className={`text-[11px] mt-0.5 ${active ? 'text-white/80' : 'text-[#7A857D]'}`}>
+              <p className="text-lg font-bold mt-1.5 tabular-nums">{formatCurrency(card.totalSalary)}</p>
+              <p className={`text-[11px] mt-0.5 ${active ? 'text-white/80' : 'text-[#6A7870]'}`}>
                 {card.workerCount} workers • {card.entryCount} logs
               </p>
               {card.pendingSalary > 0 && (
                 <p
-                  className={`text-[10px] font-semibold mt-1 ${
-                    active ? 'text-[#D4A84B]' : 'text-amber-700'
+                  className={`text-[10px] font-semibold mt-1 tabular-nums ${
+                    active ? 'text-[#F6E6C6]' : 'text-amber-700'
                   }`}
                 >
                   Pending: {formatCurrency(card.pendingSalary)}
                 </p>
               )}
-            </button>
+            </motion.button>
           );
         })}
       </div>
 
       {/* Filters */}
-      <Card className="p-4 mb-6">
-        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#7A857D] absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <motion.div
+        initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, delay: 0.14 }}
+      >
+        <Card className="p-4 mb-6 border-[#DFDCD0] bg-white/95 shadow-[0_10px_26px_-14px_rgba(11,43,32,0.16)]">
+          <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#6A7870] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setPage(1);
+                    fetchData();
+                  }
+                }}
+                placeholder="Search worker name, stage, notes, or slip #..."
+                className="w-full pl-10 pr-4 py-2 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all"
+              />
+            </div>
+
+            <select
+              aria-label="Filter Stage"
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
+              className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
+            >
+              <option value="">All 6 Stages</option>
+              {PROCESSING_STAGES.map((st, idx) => (
+                <option key={st} value={st}>
+                  {idx + 1}. {st}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter Worker Category"
+              value={workerTypeFilter}
+              onChange={(e) => setWorkerTypeFilter(e.target.value)}
+              className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
+            >
+              <option value="">All Workers</option>
+              <option value="MALE">Male (Piece Rate)</option>
+              <option value="FEMALE">Female (Daily Wage)</option>
+            </select>
+
+            <select
+              aria-label="Filter Payout Status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
+            >
+              <option value="">All Statuses</option>
+              <option value="UNSETTLED">Pending Payout</option>
+              <option value="SETTLED">Settled</option>
+            </select>
+
+            <select
+              aria-label="Filter Shared Batch"
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value)}
+              className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
+            >
+              <option value="">All Batches</option>
+              {batches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.batchNumber} ({b.farmerName})
+                </option>
+              ))}
+            </select>
+
             <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  setPage(1);
-                  fetchData();
-                }
-              }}
-              placeholder="Search worker name, stage, notes, or slip #..."
-              className="w-full pl-10 pr-4 py-2 text-sm border border-[#E5E9E2] rounded-lg focus:outline-none focus:border-[#245C3A]"
+              type="date"
+              aria-label="Start Date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] focus:outline-none focus:border-[#176B45] transition-colors"
             />
-          </div>
+            <input
+              type="date"
+              aria-label="End Date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] focus:outline-none focus:border-[#176B45] transition-colors"
+            />
 
-          <select
-            aria-label="Filter Stage"
-            value={stageFilter}
-            onChange={(e) => setStageFilter(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          >
-            <option value="">All 6 Stages</option>
-            {PROCESSING_STAGES.map((st, idx) => (
-              <option key={st} value={st}>
-                {idx + 1}. {st}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter Worker Category"
-            value={workerTypeFilter}
-            onChange={(e) => setWorkerTypeFilter(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          >
-            <option value="">All Workers</option>
-            <option value="MALE">Male (Piece Rate)</option>
-            <option value="FEMALE">Female (Daily Wage)</option>
-          </select>
-
-          <select
-            aria-label="Filter Payout Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          >
-            <option value="">All Statuses</option>
-            <option value="UNSETTLED">Pending Payout</option>
-            <option value="SETTLED">Settled</option>
-          </select>
-
-          <input
-            type="date"
-            aria-label="Start Date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          />
-          <input
-            type="date"
-            aria-label="End Date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="px-3 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
-          />
-
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setPage(1);
-              fetchData();
-            }}
-          >
-            Filter
-          </Button>
-          {(stageFilter || workerTypeFilter || statusFilter || search || startDate || endDate) && (
-            <Button variant="ghost" onClick={handleResetFilters} title="Reset Filters">
-              <RotateCcw className="w-4 h-4" />
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPage(1);
+                fetchData();
+              }}
+            >
+              Filter
             </Button>
-          )}
-        </div>
-      </Card>
+            {(stageFilter || workerTypeFilter || statusFilter || search || startDate || endDate) && (
+              <Button variant="ghost" onClick={handleResetFilters} title="Reset Filters">
+                <RotateCcw className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
+        </Card>
+      </motion.div>
 
       {/* Stage-wise Worker Salary Table */}
-      <Card className="overflow-hidden">
-        {loading ? (
-          <LoadingState message="Calculating processing stage worker salaries..." />
-        ) : entries.length === 0 ? (
-          <EmptyState
-            title="No stage worker salary records found"
-            description="Log work for any of the 6 stages (1. Urikkaradhu to 6. Muttai Kattudhal) to calculate worker salaries automatically."
-            action={
-              <Button onClick={() => openAddModal()}>
-                <Plus className="w-4 h-4" /> Log Stage Worker Salary
-              </Button>
-            }
-          />
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
-                  <tr>
-                    <th className="text-left px-4 py-3.5 font-semibold">Date</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Processing Stage</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Worker</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Work / Units</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Rate</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Worker Salary</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Payout Status</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody
-                  key={`proc-salary-page-${currentPage}`}
-                  className={`divide-y divide-[#E5E9E2] ${
-                    pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
-                  }`}
-                >
-                  {paginatedEntries.map((entry, idx) => {
-                    const stageOrder = STAGE_ORDER_MAP[entry.stage] || '';
-                    return (
-                      <tr
-                        key={entry.id}
-                        style={{ '--row-delay': `${idx * 22}ms` } as React.CSSProperties}
-                        className="jv-stagger-row hover:bg-[#F8F7F0]/60 transition-colors"
-                      >
-                        <td className="px-4 py-3.5 text-[#7A857D] whitespace-nowrap">
-                          {formatDate(entry.date)}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <Badge variant="green">
-                            {stageOrder ? `${stageOrder}. ` : ''}
-                            {entry.stage}
-                          </Badge>
-                          {entry.rawWorkType !== entry.stage && (
-                            <p className="text-[11px] text-[#7A857D] mt-0.5">{entry.rawWorkType}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <p className="font-semibold text-[#202B24]">{entry.workerName}</p>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span
-                              className={`text-[11px] font-medium ${
-                                entry.workerType === 'MALE' ? 'text-[#245C3A]' : 'text-[#9B7523]'
-                              }`}
-                            >
-                              {entry.workerType === 'MALE' ? 'Male' : 'Female'} •{' '}
-                              {entry.wageCalculationType === 'PUDI_COUNT'
-                                ? 'Piece Rate'
-                                : 'Daily Wage'}
-                            </span>
-                          </div>
-                          {entry.notes && (
-                            <p className="text-[11px] text-[#7A857D] mt-0.5 truncate max-w-xs">
-                              {entry.notes}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right text-[#202B24]">
-                          {formatNumber(entry.unitsCount)}{' '}
-                          <span className="text-xs text-[#7A857D]">
-                            {entry.wageCalculationType === 'PUDI_COUNT' ? 'pudi' : 'day(s)'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 text-right text-[#7A857D]">
-                          {formatCurrency(entry.rateApplied)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-bold text-[#173F2A]">
-                          {formatCurrency(entry.totalEarnings)}
-                        </td>
-                        <td className="px-4 py-3.5 text-center">
-                          {entry.isSettled ? (
-                            <Badge variant="success">
-                              Paid {entry.salaryNumber ? `(${entry.salaryNumber})` : ''}
-                            </Badge>
-                          ) : (
-                            <Badge variant="gold">Pending Payout</Badge>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-center">
-                          {entry.isSettled ? (
-                            <span
-                              className="inline-flex items-center gap-1 text-[11px] text-[#7A857D]"
-                              title={`Locked in ${entry.salaryNumber || 'salary slip'}`}
-                            >
-                              <Lock className="w-3.5 h-3.5" />
-                              Locked
-                            </span>
-                          ) : (
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openEditModal(entry)}
-                                className="p-1.5 rounded-lg text-[#245C3A] hover:bg-[#245C3A]/10 transition-colors"
-                                title="Edit Entry"
-                              >
-                                <Edit2 className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDelete(entry)}
-                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition-colors"
-                                title="Delete Entry"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+      <motion.div
+        initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.34, delay: 0.18 }}
+      >
+        <Card className="overflow-hidden border-[#DFDCD0] shadow-[0_14px_34px_-14px_rgba(11,43,32,0.18)]">
+          {loading ? (
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[0, 1, 2].map((s) => (
+                  <div
+                    key={s}
+                    className="h-12 rounded-xl bg-gradient-to-r from-[#F7F5EE] via-[#ECE8DA] to-[#F7F5EE] animate-pulse"
+                  />
+                ))}
+              </div>
+              <LoadingState message="Calculating processing stage worker salaries..." />
             </div>
-            <TablePagination
-              currentPage={currentPage}
-              totalItems={entries.length}
-              pageSize={PROCESSING_PAGE_SIZE}
-              itemLabel="entries"
-              onPageChange={(nextPage, direction) => {
-                setPageDirection(direction);
-                setPage(nextPage);
-              }}
+          ) : entries.length === 0 ? (
+            <EmptyState
+              title="No stage worker salary records found"
+              description="Log work for any of the 6 stages (1. Urikkaradhu to 6. Muttai Kattudhal) to calculate worker salaries automatically."
+              action={
+                <Button onClick={() => openAddModal()}>
+                  <Plus className="w-4 h-4" /> Log Stage Worker Salary
+                </Button>
+              }
             />
-          </>
-        )}
-      </Card>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-gradient-to-r from-[#0B2B20] to-[#124A35] text-xs uppercase tracking-wider text-[#F7F5EE] border-b-2 border-[#C5A46D]">
+                    <tr>
+                      <th className="text-left px-4 py-3.5 font-semibold">Date</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">Processing Stage</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">Worker</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">Work / Units</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">Rate</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">Worker Salary</th>
+                      <th className="text-center px-4 py-3.5 font-semibold">Payout Status</th>
+                      <th className="text-center px-4 py-3.5 font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    key={`proc-salary-page-${currentPage}`}
+                    className={`divide-y divide-[#EAECE6] bg-white ${
+                      pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
+                    }`}
+                  >
+                    {paginatedEntries.map((entry, idx) => {
+                      const stageOrder = STAGE_ORDER_MAP[entry.stage] || '';
+                      return (
+                        <tr
+                          key={entry.id}
+                          style={{ '--row-delay': `${idx * 22}ms` } as React.CSSProperties}
+                          className="jv-stagger-row even:bg-[#F7F5EE]/45 hover:bg-[#E8EFE9]/55 transition-colors"
+                        >
+                          <td className="px-4 py-3.5 text-[#5C6B62] whitespace-nowrap">
+                            {formatDate(entry.date)}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <Badge variant="green">
+                              {stageOrder ? `${stageOrder}. ` : ''}
+                              {entry.stage}
+                            </Badge>
+                            {entry.batchNumber && (
+                              <span className="ml-1.5 inline-flex px-2 py-0.5 rounded-md bg-[#E8EFE9] text-[#176B45] border border-[#176B45]/15 font-mono text-[10px] font-bold">
+                                {entry.batchNumber}
+                              </span>
+                            )}
+                            {entry.rawWorkType !== entry.stage && (
+                              <p className="text-[11px] text-[#6A7870] mt-0.5">{entry.rawWorkType}</p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <p className="font-semibold text-[#0B2B20]">{entry.workerName}</p>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  entry.workerType === 'MALE' ? 'text-[#176B45]' : 'text-[#8E6C32]'
+                                }`}
+                              >
+                                {entry.workerType === 'MALE' ? 'Male' : 'Female'} •{' '}
+                                {entry.wageCalculationType === 'PUDI_COUNT'
+                                  ? 'Piece Rate'
+                                  : 'Daily Wage'}
+                              </span>
+                            </div>
+                            {entry.notes && (
+                              <p className="text-[11px] text-[#6A7870] mt-0.5 truncate max-w-xs">
+                                {entry.notes}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-right tabular-nums text-[#0B2B20] font-medium">
+                            {formatNumber(entry.unitsCount)}{' '}
+                            <span className="text-xs text-[#6A7870] font-normal">
+                              {entry.wageCalculationType === 'PUDI_COUNT' ? 'pudi' : 'day(s)'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-right tabular-nums text-[#5C6B62]">
+                            {formatCurrency(entry.rateApplied)}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-bold tabular-nums text-[#0B2B20]">
+                            {formatCurrency(entry.totalEarnings)}
+                          </td>
+                          <td className="px-4 py-3.5 text-center">
+                            {entry.isSettled ? (
+                              <Badge variant="success">
+                                Paid {entry.salaryNumber ? `(${entry.salaryNumber})` : ''}
+                              </Badge>
+                            ) : (
+                              <Badge variant="gold">Pending Payout</Badge>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-center">
+                            {entry.isSettled ? (
+                              <span
+                                className="inline-flex items-center gap-1 text-[11px] text-[#6A7870] px-2 py-1 rounded-lg bg-[#F7F5EE] border border-[#E4E7DF]"
+                                title={`Locked in ${entry.salaryNumber || 'salary slip'}`}
+                              >
+                                <Lock className="w-3.5 h-3.5 text-[#C5A46D]" />
+                                Locked
+                              </span>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(entry)}
+                                  className="p-2 rounded-xl bg-[#F7F5EE] text-[#176B45] border border-[#C5A46D]/35 hover:bg-[#176B45] hover:text-white hover:scale-105 active:scale-95 transition-all duration-150"
+                                  title="Edit Entry"
+                                >
+                                  <Edit2 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(entry)}
+                                  className="p-2 rounded-xl bg-red-50 text-red-600 border border-red-200/80 hover:bg-red-600 hover:text-white hover:scale-105 active:scale-95 transition-all duration-150"
+                                  title="Delete Entry"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                currentPage={currentPage}
+                totalItems={entries.length}
+                pageSize={PROCESSING_PAGE_SIZE}
+                itemLabel="entries"
+                onPageChange={(nextPage, direction) => {
+                  setPageDirection(direction);
+                  setPage(nextPage);
+                }}
+              />
+            </>
+          )}
+        </Card>
+      </motion.div>
 
       {/* Log / Edit Stage Worker Salary Modal */}
       <Modal
@@ -639,6 +752,8 @@ export default function ProcessingPage() {
         onClose={() => setModalOpen(false)}
         title={editingEntry ? 'Edit Stage Worker Salary' : 'Log Processing Stage Worker Salary'}
         subtitle="Record worker work & salary directly for any of the 6 processing stages — automatically syncs with Workers & Weekly Salaries."
+        variant="luxury3d"
+        headerIcon={<Layers className="w-5 h-5" />}
         size="md"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -719,6 +834,19 @@ export default function ProcessingPage() {
               helperText="Auto: Units × Rate (editable)"
             />
           </div>
+
+          <Select
+            label="Shared Batch (Optional — links stage labour cost to batch lifecycle)"
+            value={form.batchId}
+            onChange={(e) => setForm({ ...form, batchId: e.target.value })}
+            options={[
+              { value: '', label: '-- No Batch Linked --' },
+              ...openBatches.map((b) => ({
+                value: b.id,
+                label: `${b.batchNumber} • ${b.farmerName} (${formatNumber(b.currentQuantity)} ${b.quantityUnit})`,
+              })),
+            ]}
+          />
 
           <Textarea
             label="Notes (Optional)"

@@ -7,6 +7,7 @@ export const createExpenseSchema = z.object({
   category: z.string().min(1, 'Category is required'),
   amount: z.number().positive('Amount must be greater than zero'),
   description: z.string().min(1, 'Description is required'),
+  batchId: z.string().optional(),
   relatedBatchNumber: z.string().optional(),
   paymentMethod: z.string().optional(),
   notes: z.string().optional(),
@@ -18,6 +19,10 @@ export const updateExpenseSchema = z.object({
   description: z.string().min(1).optional(),
   paymentMethod: z.string().optional(),
   notes: z.string().optional(),
+});
+
+export const bulkDeleteExpensesSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, 'At least one expense ID is required'),
 });
 
 export class ExpensesController {
@@ -74,6 +79,19 @@ export class ExpensesController {
     try {
       await expenseService.delete(String(req.params.id));
       res.status(200).json({ success: true, message: 'Expense removed' });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
+    }
+  }
+
+  async bulkDelete(req: Request, res: Response): Promise<void> {
+    try {
+      const { deletedCount } = await expenseService.deleteMany(req.body.ids);
+      res.status(200).json({
+        success: true,
+        message: `${deletedCount} expense record(s) deleted`,
+        data: { deletedCount },
+      });
     } catch (error: any) {
       res.status(400).json({ success: false, message: error.message });
     }

@@ -5,22 +5,34 @@ import { BatchConflictError } from '../services/inventory.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 
 const muttaiWeightInputSchema = z.union([
-  z.number().positive('Each muttai weight must be greater than zero'),
+  z.number().positive('Each muttai gross weight must be greater than zero'),
   z.object({
     muttaiNo: z.number().int().positive().optional(),
-    weightKg: z.number().positive('Each muttai weight must be greater than zero'),
-  }),
+    muttaiType: z.enum(['RAASI', 'KURUSU']).optional(),
+    grossWeightKg: z.number().positive('Each muttai gross weight must be greater than zero').optional(),
+    weightKg: z.number().positive('Each muttai weight must be greater than zero').optional(),
+  }).refine(
+    (obj) => (obj.grossWeightKg ?? obj.weightKg ?? 0) > 0,
+    'Each muttai gross weight must be greater than zero'
+  ),
 ]);
 
 export const createPurchaseSchema = z.object({
   farmerId: z.string().min(1, 'Farmer is required'),
+  batchId: z.string().optional(),
   purchaseDate: z.string().min(1, 'Purchase date is required'),
   muttaiWeights: z
     .array(muttaiWeightInputSchema)
     .min(1, 'At least one muttai weight entry is required'),
+  clothWeightPerMuttai: z
+    .number()
+    .nonnegative('Cloth weight per muttai cannot be negative')
+    .optional(),
   tobaccoQuantity: z.number().positive('Quantity must be greater than zero').optional(),
   quantityUnit: z.string().optional(),
-  ratePerUnit: z.number().positive('Rate per unit must be greater than zero'),
+  ratePerUnit: z.number().nonnegative('Rate per unit cannot be negative').optional(),
+  raasiRatePerUnit: z.number().nonnegative('Raasi rate cannot be negative').optional(),
+  kurusuRatePerUnit: z.number().nonnegative('Kurusu rate cannot be negative').optional(),
   transportCost: z.number().nonnegative().optional(),
   truckRent: z.number().nonnegative().optional(),
   labourCost: z.number().nonnegative().optional(),
@@ -33,14 +45,21 @@ export const createPurchaseSchema = z.object({
 
 export const updatePurchaseSchema = z.object({
   farmerId: z.string().min(1).optional(),
+  batchId: z.string().optional(),
   purchaseDate: z.string().min(1).optional(),
   muttaiWeights: z
     .array(muttaiWeightInputSchema)
     .min(1, 'At least one muttai weight entry is required')
     .optional(),
+  clothWeightPerMuttai: z
+    .number()
+    .nonnegative('Cloth weight per muttai cannot be negative')
+    .optional(),
   tobaccoQuantity: z.number().positive('Quantity must be greater than zero').optional(),
   quantityUnit: z.string().optional(),
-  ratePerUnit: z.number().positive('Rate per unit must be greater than zero').optional(),
+  ratePerUnit: z.number().nonnegative('Rate per unit cannot be negative').optional(),
+  raasiRatePerUnit: z.number().nonnegative('Raasi rate cannot be negative').optional(),
+  kurusuRatePerUnit: z.number().nonnegative('Kurusu rate cannot be negative').optional(),
   transportCost: z.number().nonnegative().optional(),
   truckRent: z.number().nonnegative().optional(),
   labourCost: z.number().nonnegative().optional(),
@@ -115,8 +134,9 @@ export class PurchasesController {
 
   async delete(req: Request, res: Response): Promise<void> {
     try {
-      await purchaseService.delete(String(req.params.id));
-      res.status(200).json({ success: true, message: 'Purchase record and unused batch deleted' });
+      const force = String(req.query.force) === 'true';
+      await purchaseService.delete(String(req.params.id), { force });
+      res.status(200).json({ success: true, message: 'Purchase record deleted successfully' });
     } catch (error: any) {
       const status = error instanceof BatchConflictError ? 409 : 400;
       res.status(status).json({ success: false, message: error.message });
