@@ -13,6 +13,7 @@ export interface ReportFilter {
   datePreset?: 'TODAY' | 'YESTERDAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM';
   startDate?: string;
   endDate?: string;
+  batchId?: string;
 }
 
 export class ReportService {
@@ -60,15 +61,16 @@ export class ReportService {
     const { startDate, endDate } = this.getDateBounds(filter.datePreset, filter.startDate, filter.endDate);
     const startStr = startDate.toISOString();
     const endStr = endDate.toISOString();
+    const cleanBatchId = filter.batchId?.trim() || undefined;
 
     const [purchases, sales, directExpenses, processingRecords, salaries, karuppatti] =
       await Promise.all([
-        purchaseService.getAll({ startDate: startStr, endDate: endStr }),
-        saleService.getAll({ startDate: startStr, endDate: endStr }),
-        expenseService.getAll({ startDate: startStr, endDate: endStr, includeAuto: false }),
-        processingService.getAll({ startDate: startStr, endDate: endStr }),
-        salaryService.getAll({ startDate: startStr, endDate: endStr }),
-        karuppattiService.getAll({ startDate: startStr, endDate: endStr }),
+        purchaseService.getAll({ startDate: startStr, endDate: endStr, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+        saleService.getAll({ startDate: startStr, endDate: endStr, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+        expenseService.getAll({ startDate: startStr, endDate: endStr, includeAuto: false, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+        processingService.getAll({ startDate: startStr, endDate: endStr, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+        cleanBatchId ? Promise.resolve([]) : salaryService.getAll({ startDate: startStr, endDate: endStr }),
+        cleanBatchId ? Promise.resolve([]) : karuppattiService.getAll({ startDate: startStr, endDate: endStr }),
       ]);
 
     const totalSalesRevenue = sales.reduce((sum, s) => sum + (Number(s.totalSaleAmount) || 0), 0);
@@ -133,9 +135,10 @@ export class ReportService {
     };
   }
 
-  async getInventoryReport() {
-    const batches = await inventoryService.getAll();
-    const purchases = await purchaseService.getAll();
+  async getInventoryReport(batchId?: string) {
+    const cleanBatchId = batchId?.trim() || undefined;
+    const batches = await inventoryService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined);
+    const purchases = await purchaseService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined);
 
     // Map purchase rate per unit for stock valuation
     const purchaseRateMap: Record<string, number> = {};
@@ -191,6 +194,20 @@ export class ReportService {
 
   async getWorkerSalaryReport(filter: ReportFilter) {
     const { startDate, endDate } = this.getDateBounds(filter.datePreset, filter.startDate, filter.endDate);
+    if (filter.batchId?.trim()) {
+      return {
+        period: { startDate, endDate },
+        totalGross: 0,
+        totalDeductions: 0,
+        totalNet: 0,
+        totalPaid: 0,
+        totalPending: 0,
+        totalNewAdvancesGiven: 0,
+        currentOutstandingAdvanceAllWorkers: 0,
+        salaries: [],
+        advances: [],
+      };
+    }
     const startStr = startDate.toISOString();
     const endStr = endDate.toISOString();
 
@@ -227,9 +244,11 @@ export class ReportService {
 
   async getPurchaseReport(filter: ReportFilter) {
     const { startDate, endDate } = this.getDateBounds(filter.datePreset, filter.startDate, filter.endDate);
+    const cleanBatchId = filter.batchId?.trim() || undefined;
     const purchases = await purchaseService.getAll({
       startDate: startDate.toISOString(),
       endDate: endDate.toISOString(),
+      ...(cleanBatchId ? { batchId: cleanBatchId } : {}),
     });
 
     const totalQuantity = purchases.reduce((sum, p) => sum + (Number(p.tobaccoQuantity) || 0), 0);
@@ -253,9 +272,11 @@ export class ReportService {
 
   async getSalesReport(filter: ReportFilter) {
     const { startDate, endDate } = this.getDateBounds(filter.datePreset, filter.startDate, filter.endDate);
+    const cleanBatchId = filter.batchId?.trim() || undefined;
     const sales = await saleService.getAll({
       startDate: startDate.toISOString(),
       endDate: endDate.toISOString(),
+      ...(cleanBatchId ? { batchId: cleanBatchId } : {}),
     });
 
     const totalQuantity = sales.reduce((sum, s) => sum + (Number(s.quantitySold) || 0), 0);
@@ -274,13 +295,14 @@ export class ReportService {
     };
   }
 
-  async getBatchReport() {
+  async getBatchReport(batchId?: string) {
+    const cleanBatchId = batchId?.trim() || undefined;
     const [batches, purchases, directExpenses, sales, processingOverview] = await Promise.all([
-      inventoryService.getAll({ includeArchived: false }),
-      purchaseService.getAll(),
-      expenseService.getAll({ includeAuto: false }),
-      saleService.getAll(),
-      processingService.getStageWorkersOverview(),
+      inventoryService.getAll({ includeArchived: false, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+      purchaseService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      expenseService.getAll({ includeAuto: false, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+      saleService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      processingService.getStageWorkersOverview(cleanBatchId ? { batchId: cleanBatchId } : undefined),
     ]);
 
     const workEntries = processingOverview.entries || [];

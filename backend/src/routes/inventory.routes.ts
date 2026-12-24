@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   inventoryController,
+  createBatchSchema,
   updateBatchStatusSchema,
   adjustStockSchema,
 } from '../controllers/inventory.controller.js';
@@ -11,6 +12,7 @@ const router = Router();
 
 router.use(authenticateJwt);
 router.get('/', requirePermission('inventory'), inventoryController.getAll);
+router.post('/', requirePermission('inventory'), validateBody(createBatchSchema), inventoryController.create);
 router.get('/summary', requirePermission('inventory'), inventoryController.getSummary);
 router.get('/:id', requirePermission('inventory'), inventoryController.getById);
 router.patch('/:id/status', requirePermission('inventory'), validateBody(updateBatchStatusSchema), inventoryController.updateStatus);

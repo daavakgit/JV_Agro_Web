@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
+import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -63,6 +64,7 @@ const formatMethodLabel = (method?: string) => {
 };
 
 export default function SalesPage() {
+  const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
   const prefersReduced = useReducedMotion();
   const [sales, setSales] = useState<any[]>([]);
   const [openBatches, setOpenBatches] = useState<any[]>([]);
@@ -91,6 +93,7 @@ export default function SalesPage() {
     customerName: '',
     customerPhone: '',
     saleDate: toInputDate(),
+    clothWeightPerMuttai: '2',
     ratePerKg: '',
     paymentMethod: 'CASH',
     paymentStatus: 'PAID' as 'PAID' | 'PARTIAL' | 'PENDING',
@@ -113,6 +116,7 @@ export default function SalesPage() {
     setLoading(true);
     try {
       const params: Record<string, string> = {};
+      if (selectedBatchId) params.batchId = selectedBatchId;
       if (search.trim()) params.customerName = search.trim();
       if (statusFilter) params.paymentStatus = statusFilter;
       if (startDate) params.startDate = startDate;
@@ -133,18 +137,23 @@ export default function SalesPage() {
 
   useEffect(() => {
     setPage(1);
+    setSales([]);
     fetchData();
-  }, [statusFilter, startDate, endDate]);
+  }, [statusFilter, startDate, endDate, selectedBatchId, batchVersion]);
 
   const openCreateModal = () => {
     setFormError('');
     setMuttaiRows([createEmptyMuttaiRow()]);
     const stockedBatches = openBatches.filter((b) => Number(b.currentQuantity) > 0);
+    const preferredBatch = selectedBatchId
+      ? stockedBatches.find((b) => b.id === selectedBatchId)
+      : stockedBatches[0];
     setForm({
-      batchId: stockedBatches[0]?.id || '',
+      batchId: preferredBatch?.id || '',
       customerName: '',
       customerPhone: '',
       saleDate: toInputDate(),
+      clothWeightPerMuttai: '2',
       ratePerKg: '',
       paymentMethod: 'CASH',
       paymentStatus: 'PAID',
@@ -154,13 +163,33 @@ export default function SalesPage() {
     setFormOpen(true);
   };
 
-  // Muttai-wise calculations (live)
+  // Muttai-wise calculations with per-muttai cloth deduction (live)
+  const rawClothVal = form.clothWeightPerMuttai === '' ? 2 : Number(form.clothWeightPerMuttai);
+  const clothWeightPerMuttai = Number.isFinite(rawClothVal) && rawClothVal >= 0 ? round2(rawClothVal) : 0;
+  const hasInvalidCloth = form.clothWeightPerMuttai !== '' && (!Number.isFinite(rawClothVal) || rawClothVal < 0);
   const ratePerKg = Number(form.ratePerKg) || 0;
-  const parsedWeights = muttaiRows.map((r) => round2(Number(r.weightKg) || 0));
+  const parsedGrossWeights = muttaiRows.map((r) => round2(Number(r.weightKg) || 0));
+  const rowBreakdowns = muttaiRows.map((r) => {
+    const hasValue = r.weightKg.trim() !== '';
+    const rawNum = Number(r.weightKg);
+    const isNegative = hasValue && (!Number.isFinite(rawNum) || rawNum < 0);
+    const grossWeightKg = hasValue && Number.isFinite(rawNum) && rawNum > 0 ? round2(rawNum) : 0;
+    const belowCloth = hasValue && !isNegative && grossWeightKg < clothWeightPerMuttai;
+    const netWeightKg = hasValue && !isNegative && !belowCloth ? Math.max(0, round2(grossWeightKg - clothWeightPerMuttai)) : 0;
+    const amount = round2(netWeightKg * ratePerKg);
+    return { id: r.id, hasValue, isNegative, belowCloth, grossWeightKg, netWeightKg, amount };
+  });
   const totalMuttaiCount = muttaiRows.length;
-  const totalWeightSold = round2(parsedWeights.reduce((sum, w) => sum + w, 0));
-  const totalSalesIncome = round2(totalWeightSold * ratePerKg);
-  const hasInvalidMuttai = muttaiRows.length === 0 || parsedWeights.some((w) => w <= 0);
+  const totalGrossWeight = round2(rowBreakdowns.reduce((sum, r) => sum + r.grossWeightKg, 0));
+  const totalClothDeduction = round2(totalMuttaiCount * clothWeightPerMuttai);
+  const totalNetWeightSold = round2(rowBreakdowns.reduce((sum, r) => sum + r.netWeightKg, 0));
+  const totalWeightSold = totalNetWeightSold;
+  const totalSalesIncome = round2(totalNetWeightSold * ratePerKg);
+  const hasInvalidMuttai =
+    hasInvalidCloth ||
+    muttaiRows.length === 0 ||
+    rowBreakdowns.some((r) => !r.hasValue || r.isNegative || r.belowCloth) ||
+    totalNetWeightSold <= 0;
 
   // Payment calculation sync
   const resolvedAmountReceived =
@@ -240,8 +269,26 @@ export default function SalesPage() {
       setFormError('Please enter a valid agreed Price Per KG.');
       return;
     }
-    if (hasInvalidMuttai) {
-      setFormError('Every muttai entry must have a valid weight greater than 0 KG.');
+    if (hasInvalidCloth) {
+      setFormError('Cloth weight per muttai cannot be negative.');
+      return;
+    }
+    const firstBadIdx = rowBreakdowns.findIndex((r) => !r.hasValue || r.isNegative || r.belowCloth);
+    if (firstBadIdx !== -1) {
+      const bad = rowBreakdowns[firstBadIdx];
+      if (!bad.hasValue) {
+        setFormError(`Please enter gross weight for Muttai #${firstBadIdx + 1}.`);
+      } else if (bad.isNegative) {
+        setFormError(`Muttai #${firstBadIdx + 1} gross weight cannot be negative.`);
+      } else {
+        setFormError(
+          `Muttai #${firstBadIdx + 1} gross weight (${bad.grossWeightKg} KG) must be at least ${clothWeightPerMuttai} KG to cover the cloth deduction.`
+        );
+      }
+      return;
+    }
+    if (totalNetWeightSold <= 0) {
+      setFormError('Total net weight sold must be greater than 0 KG.');
       return;
     }
     if (resolvedAmountReceived < 0 || resolvedAmountReceived > totalSalesIncome) {
@@ -258,7 +305,8 @@ export default function SalesPage() {
         saleDate: form.saleDate,
         customerName: form.customerName.trim(),
         customerPhone: form.customerPhone.trim(),
-        muttaiWeights: parsedWeights,
+        clothWeightPerMuttai,
+        muttaiWeights: parsedGrossWeights.map((g) => ({ grossWeightKg: g })),
         ratePerUnit: ratePerKg,
         amountReceived: resolvedAmountReceived,
         paymentStatus: form.paymentStatus,
@@ -273,6 +321,7 @@ export default function SalesPage() {
       setFormOpen(false);
       setInvoice(createdSale);
       await fetchData();
+      refreshBatches();
     } catch (err) {
       setFormError(getErrorMessage(err));
     } finally {
@@ -328,6 +377,7 @@ export default function SalesPage() {
       await api.delete(`/sales/${s.id}`);
       setSuccess(`Sale ${s.invoiceNumber} cancelled successfully.`);
       await fetchData();
+      refreshBatches();
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -764,7 +814,7 @@ export default function SalesPage() {
                   Muttai Weight Details
                 </h3>
                 <p className="text-xs text-[#E8EFE9]/75 mt-0.5">
-                  Enter each muttai weight in KG (decimals allowed, e.g. 75.5). Press Enter or click + Add Muttai.
+                  Enter gross scale weight (KG) per muttai. Deducts {clothWeightPerMuttai} KG cloth tare from each muttai. Press Enter or click + Add Muttai.
                 </p>
               </div>
               <Button
@@ -779,22 +829,45 @@ export default function SalesPage() {
               </Button>
             </div>
 
+            <div className="px-5 py-2.5 bg-[#FAF9F5] border-b border-[#EAECE6] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-[#5C6B62]">
+                <span className="font-bold text-[#0B2B20]">Cloth Weight Per Muttai (KG):</span>
+                <span>(Deducted separately from each muttai)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  aria-label="Cloth Weight Per Muttai (KG)"
+                  value={form.clothWeightPerMuttai}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, clothWeightPerMuttai: e.target.value }))
+                  }
+                  className="w-20 px-2.5 py-1.5 text-center text-sm font-bold bg-white border border-[#DFDCD0] rounded-lg text-[#0B2B20] tabular-nums focus:outline-none focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15"
+                />
+                <span className="text-[#6A7870] font-medium">KG / muttai</span>
+              </div>
+            </div>
+
             <div className="overflow-x-auto max-h-72 overflow-y-auto">
               <table className="w-full text-sm border-collapse">
                 <thead className="bg-[#F7F5EE] text-[11px] uppercase tracking-wider text-[#5C6B62] border-b border-[#E4E7DF] sticky top-0 z-10">
                   <tr>
-                    <th className="text-left px-5 py-3 w-28 font-semibold">Muttai No.</th>
-                    <th className="text-left px-5 py-3 font-semibold">Weight (KG)</th>
-                    <th className="text-right px-5 py-3 font-semibold">Rate per KG</th>
-                    <th className="text-right px-5 py-3 font-semibold">Amount</th>
-                    <th className="text-center px-4 py-3 w-20 font-semibold">Remove</th>
+                    <th className="text-left px-4 py-3 w-28 font-semibold">Muttai No.</th>
+                    <th className="text-left px-4 py-3 font-semibold">Gross Weight (KG)</th>
+                    <th className="text-right px-4 py-3 font-semibold">Cloth Deduction (KG)</th>
+                    <th className="text-right px-4 py-3 font-semibold">Net Weight (KG)</th>
+                    <th className="text-right px-4 py-3 font-semibold">Rate Per KG</th>
+                    <th className="text-right px-4 py-3 font-semibold">Amount</th>
+                    <th className="text-center px-3 py-3 w-16 font-semibold">Remove</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAECE6] bg-white">
                   <AnimatePresence initial={false}>
                     {muttaiRows.map((row, idx) => {
-                      const weight = round2(Number(row.weightKg) || 0);
-                      const rowAmount = round2(weight * ratePerKg);
+                      const calc = rowBreakdowns[idx];
+                      const invalidRow = calc.isNegative || calc.belowCloth;
                       return (
                         <motion.tr
                           key={row.id}
@@ -804,19 +877,19 @@ export default function SalesPage() {
                           transition={{ duration: 0.18 }}
                           className="bg-white even:bg-[#F7F5EE]/45 hover:bg-[#E8EFE9]/55 transition-colors"
                         >
-                          <td className="px-5 py-2.5">
+                          <td className="px-4 py-2.5">
                             <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#E8EFE9] text-[#176B45] font-mono text-xs font-bold border border-[#176B45]/15">
                               Muttai #{idx + 1}
                             </span>
                           </td>
-                          <td className="px-5 py-2.5">
+                          <td className="px-4 py-2.5">
                             <input
                               ref={(el) => {
                                 muttaiInputRefs.current[row.id] = el;
                               }}
                               type="number"
                               step="0.01"
-                              min="0.01"
+                              min={clothWeightPerMuttai}
                               required
                               value={row.weightKg}
                               onChange={(e) => handleMuttaiWeightChange(row.id, e.target.value)}
@@ -826,17 +899,42 @@ export default function SalesPage() {
                                   handleAddMuttai();
                                 }
                               }}
-                              placeholder="e.g. 75.5"
-                              className="w-full max-w-[190px] px-3.5 py-2 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] font-semibold tabular-nums placeholder:text-[#7A857D]/70 placeholder:font-normal focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_6px_16px_-6px_rgba(197,164,109,0.45)] transition-all duration-200"
+                              placeholder="e.g. 45"
+                              className={`w-full max-w-[160px] px-3 py-2 text-sm bg-[#FAF9F5] border rounded-xl text-[#0B2B20] font-semibold tabular-nums placeholder:text-[#7A857D]/70 placeholder:font-normal focus:outline-none focus:bg-white focus:ring-2 transition-all duration-200 ${
+                                invalidRow
+                                  ? 'border-red-400 focus:border-red-500 focus:ring-red-200'
+                                  : 'border-[#E2E4DC] focus:border-[#176B45] focus:ring-[#176B45]/15 focus:shadow-[0_6px_16px_-6px_rgba(197,164,109,0.45)]'
+                              }`}
                             />
+                            {invalidRow && (
+                              <p className="text-[10px] font-semibold text-red-600 mt-1">
+                                {calc.isNegative
+                                  ? 'Cannot be negative'
+                                  : `Must be ≥ ${clothWeightPerMuttai} KG`}
+                              </p>
+                            )}
                           </td>
-                          <td className="px-5 py-2.5 text-right text-[#6A7870] tabular-nums">
+                          <td className="px-4 py-2.5 text-right font-semibold text-amber-700 tabular-nums whitespace-nowrap">
+                            -{formatNumber(clothWeightPerMuttai)} KG
+                          </td>
+                          <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                calc.netWeightKg > 0
+                                  ? 'bg-[#E8EFE9] text-[#176B45]'
+                                  : 'bg-[#F7F5EE] text-[#7A857D]'
+                              }`}
+                            >
+                              {formatNumber(calc.netWeightKg)} KG
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-[#6A7870] tabular-nums whitespace-nowrap">
                             {ratePerKg > 0 ? formatCurrency(ratePerKg) : '₹0'}
                           </td>
-                          <td className="px-5 py-2.5 text-right font-bold text-[#0B2B20] tabular-nums">
-                            {formatCurrency(rowAmount)}
+                          <td className="px-4 py-2.5 text-right font-bold text-[#0B2B20] tabular-nums whitespace-nowrap">
+                            {formatCurrency(calc.amount)}
                           </td>
-                          <td className="px-4 py-2.5 text-center">
+                          <td className="px-3 py-2.5 text-center">
                             <button
                               type="button"
                               disabled={muttaiRows.length <= 1}
@@ -856,12 +954,12 @@ export default function SalesPage() {
             </div>
           </motion.div>
 
-          {/* LIVE SALES SUMMARY — 3D EXECUTIVE GRADIENT CARD */}
+          {/* LIVE SALES SUMMARY — 6 METRICS IN 3D EXECUTIVE GRADIENT CARD */}
           <motion.div
             initial={prefersReduced ? false : { opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.26, delay: prefersReduced ? 0 : 0.12 }}
-            className="relative overflow-hidden p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#0B2B20] via-[#124A35] to-[#176B45] border border-[#C5A46D]/45 text-white shadow-[0_14px_30px_-10px_rgba(11,43,32,0.45)] grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4"
+            className="relative overflow-hidden p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#0B2B20] via-[#124A35] to-[#176B45] border border-[#C5A46D]/45 text-white shadow-[0_14px_30px_-10px_rgba(11,43,32,0.45)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"
           >
             <div
               aria-hidden="true"
@@ -871,23 +969,42 @@ export default function SalesPage() {
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
                 Total Muttai Count
               </p>
-              <p className="text-lg sm:text-xl font-bold text-white mt-1 tabular-nums">
+              <p className="text-lg font-bold text-white mt-1 tabular-nums">
                 {totalMuttaiCount}
               </p>
             </div>
             <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
-                Total Weight Sold
+                Total Gross Weight
               </p>
-              <p className="text-lg sm:text-xl font-bold text-white mt-1 tabular-nums">
-                {formatNumber(totalWeightSold)} KG
+              <p className="text-lg font-bold text-white mt-1 tabular-nums">
+                {formatNumber(totalGrossWeight)} KG
+              </p>
+            </div>
+            <div className="relative z-10 p-3 rounded-xl bg-amber-500/15 border border-amber-300/35">
+              <p className="text-[10px] uppercase font-semibold tracking-wider text-amber-200">
+                Total Cloth Deduction
+              </p>
+              <p className="text-lg font-bold text-amber-200 mt-1 tabular-nums">
+                -{formatNumber(totalClothDeduction)} KG
+              </p>
+              <p className="text-[10px] text-amber-100/75 tabular-nums">
+                {totalMuttaiCount} × {formatNumber(clothWeightPerMuttai)} KG
+              </p>
+            </div>
+            <div className="relative z-10 p-3 rounded-xl bg-emerald-400/15 border border-emerald-300/35">
+              <p className="text-[10px] uppercase font-semibold tracking-wider text-emerald-100">
+                Total Net Weight Sold
+              </p>
+              <p className="text-lg font-extrabold text-white mt-1 tabular-nums">
+                {formatNumber(totalNetWeightSold)} KG
               </p>
             </div>
             <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
-                Rate Per KG
+                Agreed Rate Per KG
               </p>
-              <p className="text-lg sm:text-xl font-bold text-white mt-1 tabular-nums">
+              <p className="text-lg font-bold text-white mt-1 tabular-nums">
                 {formatCurrency(ratePerKg)}
               </p>
             </div>
@@ -896,7 +1013,7 @@ export default function SalesPage() {
                 <Sparkles className="w-3 h-3 text-[#C5A46D]" />
                 Total Sales Income
               </p>
-              <p className="text-xl sm:text-2xl font-extrabold text-[#F6E6C6] mt-0.5 tabular-nums">
+              <p className="text-lg sm:text-xl font-extrabold text-[#F6E6C6] mt-0.5 tabular-nums">
                 {formatCurrency(totalSalesIncome)}
               </p>
             </div>
@@ -1154,45 +1271,58 @@ export default function SalesPage() {
                 <table className="w-full text-xs">
                   <thead className="bg-[#0B2B20] text-[#F7F5EE] uppercase border-b-2 border-[#C5A46D]">
                     <tr>
-                      <th className="text-left px-3.5 py-2.5">Muttai No.</th>
-                      <th className="text-right px-3.5 py-2.5">Weight (KG)</th>
-                      <th className="text-right px-3.5 py-2.5">Rate Per KG</th>
-                      <th className="text-right px-3.5 py-2.5">Amount</th>
+                      <th className="text-left px-3 py-2.5">Muttai No.</th>
+                      <th className="text-right px-3 py-2.5">Gross (KG)</th>
+                      <th className="text-right px-3 py-2.5">Cloth (KG)</th>
+                      <th className="text-right px-3 py-2.5">Net (KG)</th>
+                      <th className="text-right px-3 py-2.5">Rate Per KG</th>
+                      <th className="text-right px-3 py-2.5">Amount</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EAECE6] bg-white">
                     {Array.isArray(invoice.muttaiItems) && invoice.muttaiItems.length > 0 ? (
-                      invoice.muttaiItems.map((m: any) => (
-                        <tr key={m.id || m.muttaiNo} className="even:bg-[#F7F5EE]/50">
-                          <td className="px-3.5 py-2 font-mono font-semibold text-[#176B45]">
-                            Muttai {m.muttaiNo}
-                          </td>
-                          <td className="px-3.5 py-2 text-right font-medium tabular-nums">
-                            {formatNumber(m.weightKg)} KG
-                          </td>
-                          <td className="px-3.5 py-2 text-right text-[#6A7870] tabular-nums">
-                            {formatCurrency(m.ratePerKg ?? invoice.ratePerUnit)}
-                          </td>
-                          <td className="px-3.5 py-2 text-right font-bold text-[#0B2B20] tabular-nums">
-                            {formatCurrency(m.amount)}
-                          </td>
-                        </tr>
-                      ))
+                      invoice.muttaiItems.map((m: any) => {
+                        const netW = Number(m.netWeightKg) > 0 ? Number(m.netWeightKg) : Number(m.weightKg) || 0;
+                        const clothW = Number(m.clothWeightKg) || 0;
+                        const grossW = Number(m.grossWeightKg) > 0 ? Number(m.grossWeightKg) : round2(netW + clothW);
+                        return (
+                          <tr key={m.id || m.muttaiNo} className="even:bg-[#F7F5EE]/50">
+                            <td className="px-3 py-2 font-mono font-semibold text-[#176B45]">
+                              Muttai {m.muttaiNo}
+                            </td>
+                            <td className="px-3 py-2 text-right font-medium tabular-nums">
+                              {formatNumber(grossW)} KG
+                            </td>
+                            <td className="px-3 py-2 text-right text-amber-700 tabular-nums">
+                              {clothW > 0 ? `-${formatNumber(clothW)} KG` : '0 KG'}
+                            </td>
+                            <td className="px-3 py-2 text-right font-bold text-[#176B45] tabular-nums">
+                              {formatNumber(netW)} KG
+                            </td>
+                            <td className="px-3 py-2 text-right text-[#6A7870] tabular-nums">
+                              {formatCurrency(m.ratePerKg ?? invoice.ratePerUnit)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-bold text-[#0B2B20] tabular-nums">
+                              {formatCurrency(m.amount)}
+                            </td>
+                          </tr>
+                        );
+                      })
                     ) : (
                       <tr>
-                        <td className="px-3.5 py-2.5 font-medium">
+                        <td className="px-3 py-2.5 font-medium" colSpan={3}>
                           Processed Tobacco Leaf
                           {invoice.batchNumber && invoice.batchNumber !== '-'
                             ? ` (Batch ${invoice.batchNumber})`
                             : ''}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right tabular-nums">
+                        <td className="px-3 py-2.5 text-right tabular-nums">
                           {formatNumber(invoice.quantitySold)} {invoice.quantityUnit || 'KG'}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right tabular-nums">
+                        <td className="px-3 py-2.5 text-right tabular-nums">
                           {formatCurrency(invoice.ratePerUnit)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right font-bold tabular-nums">
+                        <td className="px-3 py-2.5 text-right font-bold tabular-nums">
                           {formatCurrency(invoice.totalSaleAmount)}
                         </td>
                       </tr>
@@ -1210,8 +1340,28 @@ export default function SalesPage() {
                   {Number(invoice.muttaiCount) || invoice.muttaiItems?.length || 0} muttai
                 </strong>
               </div>
+              {Number(invoice.totalClothDeduction) > 0 && (
+                <>
+                  <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6]">
+                    <span className="text-[#6A7870]">Total Gross Weight</span>
+                    <strong className="tabular-nums">
+                      {formatNumber(invoice.grossWeightKg)} KG
+                    </strong>
+                  </div>
+                  <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6] text-amber-700">
+                    <span>
+                      Total Cloth Deduction ({Number(invoice.muttaiCount) || invoice.muttaiItems?.length || 0} × {formatNumber(invoice.clothWeightPerMuttai || 2)} KG)
+                    </span>
+                    <strong className="tabular-nums">
+                      -{formatNumber(invoice.totalClothDeduction)} KG
+                    </strong>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EAECE6]">
-                <span className="text-[#6A7870]">Total Weight</span>
+                <span className="text-[#6A7870]">
+                  {Number(invoice.totalClothDeduction) > 0 ? 'Total Net Weight Sold' : 'Total Weight'}
+                </span>
                 <strong className="tabular-nums">{formatNumber(invoice.quantitySold)} KG</strong>
               </div>
               <div className="flex justify-between px-4 py-3 bg-[#E8EFE9] font-bold text-[#0B2B20] border-b border-[#EAECE6]">

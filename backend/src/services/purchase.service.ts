@@ -185,6 +185,7 @@ function computeGradePricing(params: {
 
 export class PurchaseService {
   async getAll(query?: {
+    batchId?: string;
     farmerId?: string;
     paymentStatus?: string;
     startDate?: string;
@@ -200,6 +201,14 @@ export class PurchaseService {
       if (!showArchived) {
         andClauses.push({
           OR: [{ isArchived: false }, { isArchived: null }, { isArchived: { isSet: false } }],
+        });
+      }
+      if (query?.batchId) {
+        andClauses.push({
+          OR: [
+            { batchId: query.batchId },
+            { batches: { some: { id: query.batchId } } },
+          ],
         });
       }
       if (query?.farmerId) andClauses.push({ farmerId: query.farmerId });
@@ -281,6 +290,13 @@ export class PurchaseService {
 
     if (!showArchived) {
       list = list.filter((p) => !p.isArchived);
+    }
+    if (query?.batchId) {
+      list = list.filter(
+        (p) =>
+          p.batchId === query.batchId ||
+          store.batches.some((b) => b.id === query.batchId && b.purchaseId === p.id)
+      );
     }
     if (query?.farmerId) {
       list = list.filter((p) => p.farmerId === query.farmerId);
@@ -521,15 +537,23 @@ export class PurchaseService {
             throw new Error(`Batch ${resolvedBatch.batchNumber} is already completed and closed for new purchases.`);
           }
 
-          const allFarmerNames = [
-            resolvedBatch.farmerName,
-            ...(resolvedBatch.purchases || []).map((p: any) => p.farmerName),
-            farmer.name,
-          ];
+          const isFreshEmptyBatch =
+            Number(resolvedBatch.initialQuantity || 0) === 0 &&
+            (resolvedBatch.purchases || []).length === 0;
+          const allFarmerNames = isFreshEmptyBatch
+            ? [farmer.name]
+            : [
+                resolvedBatch.farmerName,
+                ...(resolvedBatch.purchases || []).map((p: any) => p.farmerName),
+                farmer.name,
+              ];
           resolvedBatch = await tx.batch.update({
             where: { id: resolvedBatch.id },
             data: {
               farmerName: formatSharedFarmerSummary(allFarmerNames),
+              ...(resolvedBatch.processingStatus === 'Batch Created'
+                ? { processingStatus: 'Stored in Warehouse' }
+                : {}),
               initialQuantity: round2((Number(resolvedBatch.initialQuantity) || 0) + tobaccoQuantity),
               currentQuantity: round2((Number(resolvedBatch.currentQuantity) || 0) + tobaccoQuantity),
             },
@@ -657,11 +681,16 @@ export class PurchaseService {
       const existingNames = store.purchases
         .filter((p) => p.batchId === resolvedBatch.id)
         .map((p) => p.farmerName);
-      resolvedBatch.farmerName = formatSharedFarmerSummary([
-        resolvedBatch.farmerName,
-        ...existingNames,
-        farmer.name,
-      ]);
+      const isFreshEmpty =
+        Number(resolvedBatch.initialQuantity || 0) === 0 && existingNames.length === 0;
+      resolvedBatch.farmerName = formatSharedFarmerSummary(
+        isFreshEmpty
+          ? [farmer.name]
+          : [resolvedBatch.farmerName, ...existingNames, farmer.name]
+      );
+      if (resolvedBatch.processingStatus === 'Batch Created') {
+        resolvedBatch.processingStatus = 'Stored in Warehouse';
+      }
       resolvedBatch.initialQuantity = round2((Number(resolvedBatch.initialQuantity) || 0) + tobaccoQuantity);
       resolvedBatch.currentQuantity = round2((Number(resolvedBatch.currentQuantity) || 0) + tobaccoQuantity);
       resolvedBatch.updatedAt = nowIso;

@@ -53,6 +53,7 @@ export class InventoryService {
   }
 
   async getAll(query?: {
+    batchId?: string;
     status?: string;
     warehouseLocation?: string;
     search?: string;
@@ -66,6 +67,9 @@ export class InventoryService {
 
     if (dbManager.isUsingPrisma()) {
       const andClauses: any[] = [];
+      if (query?.batchId) {
+        andClauses.push({ id: query.batchId });
+      }
       if (!showArchived) {
         andClauses.push({
           OR: [{ isArchived: false }, { isArchived: null }, { isArchived: { isSet: false } }],
@@ -163,6 +167,10 @@ export class InventoryService {
 
     const store = dbManager.getRawStore();
     let list = [...store.batches];
+
+    if (query?.batchId) {
+      list = list.filter((b) => b.id === query.batchId);
+    }
 
     if (!showArchived) {
       list = list.filter((b) => !b.isArchived);
@@ -461,21 +469,127 @@ export class InventoryService {
     return store.batches[idx];
   }
 
-  async getInventorySummary() {
-    const batches = await this.getAll();
+  async create(data: {
+    batchName?: string;
+    warehouseLocation?: string;
+    purchaseDate?: string;
+    notes?: string;
+    recordedBy?: string;
+  }) {
+    const year = new Date().getFullYear();
+    const prefix = `BAT-${year}-`;
+    const existingNumbers = dbManager.isUsingPrisma()
+      ? (
+          await prisma.batch.findMany({
+            where: { batchNumber: { startsWith: prefix } },
+            select: { batchNumber: true },
+          })
+        ).map((b) => b.batchNumber)
+      : dbManager.getRawStore().batches.map((b) => b.batchNumber);
+    let maxSeq = 0;
+    const seqRegex = new RegExp(`^${prefix}(\\d+)$`);
+    for (const num of existingNumbers) {
+      const m = seqRegex.exec(String(num || ''));
+      if (m) {
+        const parsed = Number(m[1]);
+        if (Number.isFinite(parsed) && parsed > maxSeq) maxSeq = parsed;
+      }
+    }
+    const batchNumber = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+    const label = data.batchName?.trim() || 'New Batch';
+    const warehouseLocation = data.warehouseLocation?.trim() || 'Warehouse-A';
+    const recordedBy = data.recordedBy || 'Admin';
+    const purchaseDate = data.purchaseDate ? new Date(data.purchaseDate) : new Date();
+
+    if (dbManager.isUsingPrisma()) {
+      return prisma.$transaction(async (tx) => {
+        const created = await tx.batch.create({
+          data: {
+            batchNumber,
+            farmerName: label,
+            purchaseDate,
+            initialQuantity: 0,
+            currentQuantity: 0,
+            quantityUnit: 'Kg',
+            processingStatus: 'Batch Created',
+            warehouseLocation,
+            isCompleted: false,
+            notes: data.notes?.trim() || `Started fresh batch workspace: ${label}`,
+          },
+        });
+        await tx.batchEvent.create({
+          data: {
+            batchId: created.id,
+            eventType: 'BATCH_CREATED',
+            toStatus: 'Batch Created',
+            quantityChanged: 0,
+            description: `New batch ${batchNumber} ("${label}") created at ${warehouseLocation}.`,
+            recordedBy,
+          },
+        });
+        return created;
+      });
+    }
+
+    const store = dbManager.getRawStore();
+    const nowIso = new Date().toISOString();
+    const id = dbManager.generateId();
+    const created = {
+      id,
+      batchNumber,
+      purchaseId: null,
+      farmerName: label,
+      purchaseDate: purchaseDate.toISOString(),
+      initialQuantity: 0,
+      currentQuantity: 0,
+      quantityUnit: 'Kg',
+      processingStatus: 'Batch Created',
+      warehouseLocation,
+      isCompleted: false,
+      notes: data.notes?.trim() || `Started fresh batch workspace: ${label}`,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    store.batches.push(created);
+    store.batchEvents.push({
+      id: dbManager.generateId(),
+      batchId: id,
+      eventType: 'BATCH_CREATED',
+      fromStatus: null,
+      toStatus: 'Batch Created',
+      quantityChanged: 0,
+      description: `New batch ${batchNumber} ("${label}") created at ${warehouseLocation}.`,
+      recordedBy,
+      createdAt: nowIso,
+    });
+    dbManager.persist();
+    return created;
+  }
+
+  async getInventorySummary(batchId?: string) {
+    const batches = await this.getAll(batchId ? { batchId } : undefined);
     let activeProcessingBatches: any[] = [];
     if (dbManager.isUsingPrisma()) {
       const candidates = await prisma.processingBatch.findMany({
         where: { status: { not: 'COMPLETED' } },
-        include: { items: { select: { id: true, allocatedQuantity: true } } },
+        include: { items: { select: { id: true, sourceBatchId: true, allocatedQuantity: true } } },
       });
-      activeProcessingBatches = candidates.filter((pb) => (pb.items || []).length > 0);
+      activeProcessingBatches = candidates.filter((pb) => {
+        const items = pb.items || [];
+        if (items.length === 0) return false;
+        if (batchId) return items.some((i) => i.sourceBatchId === batchId);
+        return true;
+      });
     } else {
       const store = dbManager.getRawStore();
       const pbItems = store.processingBatchItems || [];
-      activeProcessingBatches = (store.processingBatches || []).filter(
-        (pb) => pb.status !== 'COMPLETED' && pbItems.some((i) => i.processingBatchId === pb.id)
-      );
+      activeProcessingBatches = (store.processingBatches || []).filter((pb) => {
+        if (pb.status === 'COMPLETED') return false;
+        const items = pbItems.filter((i) => i.processingBatchId === pb.id);
+        if (items.length === 0) return false;
+        if (batchId) return items.some((i) => i.sourceBatchId === batchId);
+        return true;
+      });
     }
 
     const totalBatches = batches.length;

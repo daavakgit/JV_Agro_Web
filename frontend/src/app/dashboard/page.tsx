@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -65,6 +66,7 @@ const LUXURY_TOOLTIP_STYLE: React.CSSProperties = {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const { selectedBatchId, batchVersion } = useActiveBatch();
   const prefersReduced = useReducedMotion();
   const [summary, setSummary] = useState<any>(null);
   const [charts, setCharts] = useState<any>(null);
@@ -76,10 +78,11 @@ export default function DashboardPage() {
     setLoading(true);
     setError('');
     try {
+      const params = selectedBatchId ? { batchId: selectedBatchId } : undefined;
       const [sumRes, chartRes, recRes] = await Promise.all([
-        api.get('/dashboard/summary'),
-        api.get('/dashboard/charts'),
-        api.get('/dashboard/recent'),
+        api.get('/dashboard/summary', { params }),
+        api.get('/dashboard/charts', { params }),
+        api.get('/dashboard/recent', { params }),
       ]);
       setSummary(sumRes.data.data);
       setCharts(chartRes.data.data);
@@ -93,7 +96,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchDashboard();
-  }, []);
+  }, [selectedBatchId, batchVersion]);
 
   const sectionAnim = (delay = 0) =>
     prefersReduced

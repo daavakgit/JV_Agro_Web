@@ -15,7 +15,8 @@ export class ReportsController {
 
   async getInventory(req: Request, res: Response): Promise<void> {
     try {
-      const inventoryReport = await reportService.getInventoryReport();
+      const batchId = req.query.batchId ? String(req.query.batchId) : undefined;
+      const inventoryReport = await reportService.getInventoryReport(batchId);
       res.status(200).json({ success: true, data: inventoryReport });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
@@ -51,7 +52,8 @@ export class ReportsController {
 
   async getProcessing(req: Request, res: Response): Promise<void> {
     try {
-      const summary = await processingService.getStageExpensesSummary();
+      const batchId = req.query.batchId ? String(req.query.batchId) : undefined;
+      const summary = await processingService.getStageExpensesSummary(batchId);
       const records = await processingService.getAll(req.query as any);
       res.status(200).json({ success: true, data: { stageSummary: summary, records } });
     } catch (error: any) {
@@ -61,6 +63,19 @@ export class ReportsController {
 
   async getKaruppatti(req: Request, res: Response): Promise<void> {
     try {
+      const batchId = req.query.batchId ? String(req.query.batchId).trim() : '';
+      if (batchId) {
+        res.status(200).json({
+          success: true,
+          data: {
+            totalAmount: 0,
+            totalMuttai: 0,
+            recordsCount: 0,
+            records: [],
+          },
+        });
+        return;
+      }
       const records = await karuppattiService.getAll(req.query as any);
       const totalAmount = records.reduce((sum, r) => sum + (Number(r.totalAmount) || 0), 0);
       const totalMuttai = records.reduce((sum, r) => sum + (Number(r.numberOfMuttai) || 0), 0);
@@ -78,9 +93,10 @@ export class ReportsController {
     }
   }
 
-  async getBatches(_req: Request, res: Response): Promise<void> {
+  async getBatches(req: Request, res: Response): Promise<void> {
     try {
-      const report = await reportService.getBatchReport();
+      const batchId = req.query.batchId ? String(req.query.batchId) : undefined;
+      const report = await reportService.getBatchReport(batchId);
       res.status(200).json({ success: true, data: report });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });

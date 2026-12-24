@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, exportToCSV, toInputDate } from '@/lib/utils';
 import { downloadReportPdf, type PdfReportTab } from '@/lib/reportPdf';
+import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -88,6 +89,7 @@ const TAB_DETAILS: Record<
 };
 
 export default function ReportsPage() {
+  const { selectedBatchId, batchVersion } = useActiveBatch();
   const [activeTab, setActiveTab] = useState<ReportTab>('pnl');
   const [datePreset, setDatePreset] = useState('THIS_MONTH');
   const [startDate, setStartDate] = useState('');
@@ -105,6 +107,7 @@ export default function ReportsPage() {
     setError('');
     try {
       const params: any = { datePreset };
+      if (selectedBatchId) params.batchId = selectedBatchId;
       if (datePreset === 'CUSTOM' && startDate && endDate) {
         params.startDate = startDate;
         params.endDate = endDate;
@@ -148,8 +151,9 @@ export default function ReportsPage() {
   };
 
   useEffect(() => {
+    setData(null);
     fetchReport();
-  }, [activeTab, datePreset]);
+  }, [activeTab, datePreset, selectedBatchId, batchVersion]);
 
   const tabs: { id: ReportTab; label: string }[] = (Object.keys(TAB_DETAILS) as ReportTab[]).map(
     (id) => ({ id, label: TAB_DETAILS[id].label })

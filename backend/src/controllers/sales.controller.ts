@@ -9,11 +9,23 @@ export const createSaleSchema = z
     customerName: z.string().min(1, 'Buyer / Customer name is required'),
     customerPhone: z.string().optional(),
     customerAddress: z.string().optional(),
+    clothWeightPerMuttai: z
+      .number()
+      .nonnegative('Cloth weight per muttai cannot be negative')
+      .optional(),
     muttaiWeights: z
       .array(
         z.union([
-          z.number().positive('Muttai weight must be greater than zero'),
-          z.object({ weightKg: z.number().positive('Muttai weight must be greater than zero') }),
+          z.number().nonnegative('Muttai weight cannot be negative'),
+          z
+            .object({
+              weightKg: z.number().nonnegative('Muttai weight cannot be negative').optional(),
+              grossWeightKg: z.number().nonnegative('Muttai gross weight cannot be negative').optional(),
+            })
+            .refine(
+              (v) => typeof v.grossWeightKg === 'number' || typeof v.weightKg === 'number',
+              { message: 'Each muttai must include a gross weight' }
+            ),
         ])
       )
       .optional(),

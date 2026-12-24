@@ -1005,8 +1005,9 @@ export class ProcessingService {
     return newRecord;
   }
 
-  async getStageExpensesSummary() {
-    const records = await this.getAll();
+  async getStageExpensesSummary(batchId?: string) {
+    const cleanBatchId = batchId?.trim() || undefined;
+    const records = await this.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined);
     const stageSummary: Record<
       string,
       { totalQuantity: number; totalCost: number; recordCount: number }

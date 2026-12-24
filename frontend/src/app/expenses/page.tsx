@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatDate, toInputDate } from '@/lib/utils';
+import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -24,6 +25,7 @@ import { Plus, Search, Trash2, Receipt, IndianRupee, Layers } from 'lucide-react
 const EXPENSES_PAGE_SIZE = 10;
 
 export default function ExpensesPage() {
+  const { selectedBatchId, selectedBatch, batchVersion, refreshBatches } = useActiveBatch();
   const [expenses, setExpenses] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -60,6 +62,7 @@ export default function ExpensesPage() {
     setLoading(true);
     try {
       const params: any = { includeAuto: showAuto };
+      if (selectedBatchId) params.batchId = selectedBatchId;
       if (categoryFilter) params.category = categoryFilter;
       if (search) params.search = search;
       const [expRes, setRes, batRes] = await Promise.all([
@@ -92,8 +95,14 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     setPage(1);
+    setExpenses([]);
+    setForm((prev) => ({
+      ...prev,
+      batchId: selectedBatchId || '',
+      relatedBatchNumber: selectedBatch?.batchNumber || '',
+    }));
     fetchData();
-  }, [categoryFilter, showAuto]);
+  }, [categoryFilter, showAuto, selectedBatchId, batchVersion]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,12 +126,13 @@ export default function ExpensesPage() {
         category: 'Warehouse Expenses',
         amount: '',
         description: '',
-        batchId: '',
-        relatedBatchNumber: '',
+        batchId: selectedBatchId || '',
+        relatedBatchNumber: selectedBatch?.batchNumber || '',
         paymentMethod: 'CASH',
         notes: '',
       });
       fetchData();
+      refreshBatches();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

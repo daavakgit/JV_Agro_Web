@@ -10,12 +10,14 @@ import { expenseService } from './expense.service.js';
 import { workerService } from './worker.service.js';
 
 export class DashboardService {
-  async getMetrics() {
+  async getMetrics(batchId?: string) {
+    const cleanBatchId = batchId?.trim() || undefined;
     const [
       farmers,
       purchases,
       inventorySummary,
       processingRecords,
+      stageOverview,
       salaries,
       karuppattiPurchases,
       sales,
@@ -23,18 +25,23 @@ export class DashboardService {
       workers,
     ] = await Promise.all([
       farmerService.getAll(),
-      purchaseService.getAll(),
-      inventoryService.getInventorySummary(),
-      processingService.getAll(),
-      salaryService.getAll(),
-      karuppattiService.getAll(),
-      saleService.getAll(),
-      expenseService.getAll({ includeAuto: false }),
-      workerService.getAll(),
+      purchaseService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      inventoryService.getInventorySummary(cleanBatchId),
+      processingService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      cleanBatchId
+        ? processingService.getStageWorkersOverview({ batchId: cleanBatchId })
+        : Promise.resolve(null),
+      cleanBatchId ? Promise.resolve([]) : salaryService.getAll(),
+      cleanBatchId ? Promise.resolve([]) : karuppattiService.getAll(),
+      saleService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      expenseService.getAll({ includeAuto: false, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+      cleanBatchId ? Promise.resolve([]) : workerService.getAll(),
     ]);
 
     // 1. Total Farmers
-    const totalFarmers = farmers.length;
+    const totalFarmers = cleanBatchId
+      ? new Set(purchases.map((p) => p.farmerId).filter(Boolean)).size
+      : farmers.length;
 
     // 2. Tobacco Purchases
     const totalTobaccoPurchases = purchases.length;
@@ -50,12 +57,16 @@ export class DashboardService {
     // 3. Current Inventory
     const currentInventory = inventorySummary.totalCurrentStock;
 
-    // 4. Processing Expenses
-    const totalProcessingExpenses = processingRecords.reduce(
+    // 4. Processing Expenses (stage records + batch-linked worker work logs when filtered)
+    const stageRecordExpense = processingRecords.reduce(
       (sum, pr) =>
         sum + (Number(pr.totalLabourCost) || 0) + (Number(pr.otherExpenses) || 0),
       0
     );
+    const batchWorkLogExpense = stageOverview?.totals?.totalWorkerSalary || 0;
+    const totalProcessingExpenses = cleanBatchId
+      ? Math.max(stageRecordExpense, batchWorkLogExpense)
+      : stageRecordExpense;
 
     // 5. Worker Salaries
     const totalWorkerSalaries = salaries.reduce(
@@ -131,16 +142,17 @@ export class DashboardService {
     };
   }
 
-  async getCharts() {
+  async getCharts(batchId?: string) {
+    const cleanBatchId = batchId?.trim() || undefined;
     const [purchases, sales, expenses, inventorySummary, processingRecords, salaries, karuppatti] =
       await Promise.all([
-        purchaseService.getAll(),
-        saleService.getAll(),
-        expenseService.getAll({ includeAuto: false }),
-        inventoryService.getInventorySummary(),
-        processingService.getAll(),
-        salaryService.getAll(),
-        karuppattiService.getAll(),
+        purchaseService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+        saleService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+        expenseService.getAll({ includeAuto: false, ...(cleanBatchId ? { batchId: cleanBatchId } : {}) }),
+        inventoryService.getInventorySummary(cleanBatchId),
+        processingService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+        cleanBatchId ? Promise.resolve([]) : salaryService.getAll(),
+        cleanBatchId ? Promise.resolve([]) : karuppattiService.getAll(),
       ]);
 
     // 1. Daily Purchase Chart (last 14 days)
@@ -287,13 +299,14 @@ export class DashboardService {
     };
   }
 
-  async getRecentActivity() {
+  async getRecentActivity(batchId?: string) {
+    const cleanBatchId = batchId?.trim() || undefined;
     const [purchases, sales, salaries, batches, workers] = await Promise.all([
-      purchaseService.getAll(),
-      saleService.getAll(),
-      salaryService.getAll(),
-      inventoryService.getAll(),
-      workerService.getAll(),
+      purchaseService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      saleService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      cleanBatchId ? Promise.resolve([]) : salaryService.getAll(),
+      inventoryService.getAll(cleanBatchId ? { batchId: cleanBatchId } : undefined),
+      cleanBatchId ? Promise.resolve([]) : workerService.getAll(),
     ]);
 
     const recentPurchases = purchases.slice(0, 5);

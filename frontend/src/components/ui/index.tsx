@@ -390,9 +390,15 @@ export function PaymentStatusBadge({ status }: { status?: string }) {
   return <Badge variant="danger">Pending</Badge>;
 }
 
-// Global stack-safe body scroll lock counter so closing an inner modal never corrupts outer modal overflow
-let activeModalLockCount = 0;
-let savedDocumentBodyOverflow: string | null = null;
+// Global HMR-safe, stack-safe body scroll lock set so closing an inner modal or hot-reloading never traps page scroll
+const MODAL_LOCK_SET_KEY = '__jvAgroActiveModalLocks';
+function getModalLockSet(): Set<symbol> {
+  const g = globalThis as Record<string, any>;
+  if (!(g[MODAL_LOCK_SET_KEY] instanceof Set)) {
+    g[MODAL_LOCK_SET_KEY] = new Set<symbol>();
+  }
+  return g[MODAL_LOCK_SET_KEY] as Set<symbol>;
+}
 
 // ==========================================
 // MODAL
@@ -426,15 +432,14 @@ export function Modal({
     setMounted(true);
   }, []);
 
-  // Stack-safe body scroll lock & Escape dismissal: depends ONLY on isOpen so parent re-renders cannot corrupt body overflow
+  // HMR-safe, stack-safe body scroll lock & Escape dismissal: depends ONLY on isOpen so parent re-renders cannot corrupt body overflow
   useEffect(() => {
     if (!isOpen) return;
 
-    if (activeModalLockCount === 0) {
-      savedDocumentBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-    }
-    activeModalLockCount += 1;
+    const lockId = Symbol('jv-modal');
+    const locks = getModalLockSet();
+    locks.add(lockId);
+    document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -445,10 +450,10 @@ export function Modal({
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      activeModalLockCount = Math.max(0, activeModalLockCount - 1);
-      if (activeModalLockCount === 0) {
-        document.body.style.overflow = savedDocumentBodyOverflow ?? '';
-        savedDocumentBodyOverflow = null;
+      locks.delete(lockId);
+      if (locks.size === 0) {
+        document.body.style.overflow = '';
+        document.documentElement.style.overflow = '';
       }
       window.removeEventListener('keydown', onKeyDown);
     };
@@ -470,7 +475,7 @@ export function Modal({
           key="jv-modal-backdrop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: prefersReduced ? 0 : 0.22 }}
           style={{ perspective: 1200 }}
           className={cn(
@@ -520,7 +525,6 @@ export function Modal({
                   ? { duration: 0.1 }
                   : { type: 'spring', stiffness: 280, damping: 26, mass: 0.9 }
               }
-              style={{ transformStyle: 'preserve-3d' }}
               className={cn(
                 'relative w-full max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl',
                 isLuxury3D
@@ -590,7 +594,7 @@ export function Modal({
 
               <div
                 className={cn(
-                  'flex-1 min-h-0 overflow-y-auto p-5 sm:p-6',
+                  'flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6',
                   isLuxury3D
                     ? 'bg-gradient-to-b from-[#FAF9F5]/85 via-white to-[#F7F5EE]/90'
                     : 'bg-gradient-to-b from-white to-[#FAF9F5]/60'

@@ -182,7 +182,7 @@ export function CinematicSidebar({
       </div>
 
       {/* Navigation Links */}
-      <nav className="relative z-10 flex-1 px-2.5 py-1.5 space-y-0.5 overflow-y-auto overflow-x-hidden jv-sidebar-scroll">
+      <nav className="relative z-10 flex-1 px-2.5 py-1.5 space-y-0.5 overflow-y-auto overflow-x-hidden overscroll-contain jv-sidebar-scroll">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);

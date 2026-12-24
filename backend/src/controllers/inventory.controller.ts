@@ -3,6 +3,13 @@ import { z } from 'zod';
 import { BatchConflictError, inventoryService } from '../services/inventory.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 
+export const createBatchSchema = z.object({
+  batchName: z.string().max(100).optional(),
+  warehouseLocation: z.string().max(100).optional(),
+  purchaseDate: z.string().optional(),
+  notes: z.string().max(500).optional(),
+});
+
 export const updateBatchStatusSchema = z.object({
   newStatus: z.string().min(1, 'Target processing status is required'),
   warehouseLocation: z.string().optional(),
@@ -24,12 +31,29 @@ export class InventoryController {
     }
   }
 
-  async getSummary(_req: Request, res: Response): Promise<void> {
+  async getSummary(req: Request, res: Response): Promise<void> {
     try {
-      const summary = await inventoryService.getInventorySummary();
+      const batchId = req.query.batchId ? String(req.query.batchId) : undefined;
+      const summary = await inventoryService.getInventorySummary(batchId);
       res.status(200).json({ success: true, data: summary });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
+  async create(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const batch = await inventoryService.create({
+        ...req.body,
+        recordedBy: req.user?.name || 'Admin',
+      });
+      res.status(201).json({
+        success: true,
+        message: `New batch ${batch.batchNumber} created`,
+        data: batch,
+      });
+    } catch (error: any) {
+      res.status(400).json({ success: false, message: error.message });
     }
   }
 

@@ -1872,7 +1872,166 @@ async function runTests() {
   await farmerService.delete(rkFarmer.id);
   console.log('✅ Test 22 Passed: Separate Raasi & Kurusu Muttai counts, net weights, persistence & edit recalculation verified.');
 
-  console.log('\n🎉 ALL 22 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
+  // ------------------------------------------------------------------
+  // Test 23: Header Batch Creation & Scoped Fresh-Start Workflow
+  // ------------------------------------------------------------------
+  const headerBatch = await inventoryService.create({
+    warehouseLocation: 'Warehouse-B',
+    notes: 'QA Test 23 fresh operational batch',
+  });
+  assert(headerBatch.batchNumber.startsWith('BAT-'), 'New batch must receive BAT-YYYY-NNNN code');
+  assert.strictEqual(headerBatch.initialQuantity, 0, 'Fresh batch must start with 0 initial quantity');
+  assert.strictEqual(headerBatch.currentQuantity, 0, 'Fresh batch must start with 0 current quantity');
+  assert.strictEqual(headerBatch.processingStatus, 'Batch Created', 'Fresh batch starts in Batch Created status');
+
+  const freshMetrics = await dashboardService.getMetrics(headerBatch.id);
+  assert.strictEqual(freshMetrics.totalTobaccoPurchases, 0, 'Fresh batch scoped purchases must start at 0');
+  assert.strictEqual(freshMetrics.totalPurchasedQuantity, 0, 'Fresh batch scoped totalPurchasedQuantity must start at 0');
+  assert.strictEqual(freshMetrics.currentInventory, 0, 'Fresh batch scoped currentInventory must start at 0');
+  assert.strictEqual(freshMetrics.totalRevenue, 0, 'Fresh batch scoped revenue must start at 0');
+  assert.strictEqual(freshMetrics.netProfit, 0, 'Fresh batch scoped netProfit must start at 0');
+
+  const freshInvSummary = await inventoryService.getInventorySummary(headerBatch.id);
+  assert.strictEqual(freshInvSummary.totalBatches, 1, 'Scoped inventory summary counts only selected batch');
+  assert.strictEqual(freshInvSummary.totalCurrentStock, 0, 'Fresh batch scoped stock must start at 0');
+
+  // Attach first purchase into headerBatch -> replaces placeholder & transitions to Stored in Warehouse
+  const hbFarmer = await farmerService.create({
+    name: 'QA HeaderBatch Farmer',
+    phone: '+91 90000 23232',
+    village: 'BatchVille',
+  });
+  const hbPur = await purchaseService.create({
+    farmerId: hbFarmer.id,
+    batchId: headerBatch.id,
+    purchaseDate: '2026-12-18',
+    muttaiWeights: [{ weightKg: 102 }],
+    clothWeightPerMuttai: 2,
+    ratePerUnit: 120,
+    truckRent: 100,
+    labourCost: 50,
+    otherExpenses: 0,
+    amountPaid: 5000,
+  });
+  assert.strictEqual(hbPur.batchId, headerBatch.id, 'Purchase must attach to the selected fresh batch');
+  const populatedBatch = await inventoryService.getById(headerBatch.id);
+  assert(populatedBatch, 'Populated batch must exist');
+  assert.strictEqual(populatedBatch!.currentQuantity, 100, 'Batch stock must reflect net purchase weight (100 kg)');
+  assert.strictEqual(populatedBatch!.processingStatus, 'Stored in Warehouse', 'Batch status must advance to Stored in Warehouse');
+  assert.strictEqual(populatedBatch!.farmerName, 'QA HeaderBatch Farmer', 'Batch farmerName must update from placeholder');
+
+  const scopedMetricsAfterPurchase = await dashboardService.getMetrics(headerBatch.id);
+  assert.strictEqual(scopedMetricsAfterPurchase.totalTobaccoPurchases, 1, 'Scoped metrics must show 1 purchase');
+  assert.strictEqual(scopedMetricsAfterPurchase.currentInventory, 100, 'Scoped inventory must show 100 kg');
+
+  await purchaseService.delete(hbPur.id, { force: true });
+  await farmerService.delete(hbFarmer.id);
+  // If batch still exists after force-deleting attached purchase, remove it cleanly
+  const leftoverBatch = await inventoryService.getById(headerBatch.id).catch(() => null);
+  if (leftoverBatch) {
+    await inventoryService.delete(headerBatch.id, { force: true });
+  }
+  const freshSalaryReport = await reportService.getWorkerSalaryReport({ batchId: headerBatch.id });
+  assert.strictEqual(freshSalaryReport.totalGross, 0, 'Fresh batch scoped salary report must start at 0');
+  assert.strictEqual(freshSalaryReport.salaries.length, 0, 'Fresh batch scoped salaries array must be empty');
+  const freshProcSummary = await processingService.getStageExpensesSummary(headerBatch.id);
+  assert.strictEqual(Object.keys(freshProcSummary).length, 0, 'Fresh batch scoped stage summary must be empty');
+  console.log('✅ Test 23 Passed: Header fresh batch starts at 0, isolates metrics & reports, attaches purchases & cleans up cleanly.');
+
+  // ------------------------------------------------------------------
+  // Test 24: Muttai Sale 2 KG Cloth Weight Deduction, NET Inventory Deduction & Validation
+  // ------------------------------------------------------------------
+  const scFarmer = await farmerService.create({
+    name: 'QA Sale Cloth Farmer',
+    phone: '+91 90000 24242',
+    village: 'ClothVille',
+  });
+  const scPur = await purchaseService.create({
+    farmerId: scFarmer.id,
+    purchaseDate: '2026-12-24',
+    clothWeightPerMuttai: 2,
+    muttaiWeights: [{ grossWeightKg: 52 }, { grossWeightKg: 52 }], // 50 + 50 = 100 Kg NET stored in inventory
+    ratePerUnit: 100,
+  });
+  const scBatchId = scPur.batchId!;
+  const scBatchBefore = await inventoryService.getById(scBatchId);
+  assert.strictEqual(scBatchBefore!.currentQuantity, 100, 'Inventory stores net tobacco weight (100 Kg)');
+
+  // Exact example from spec: Muttai 1 = 45 KG gross, Muttai 2 = 40 KG gross, cloth = 2 KG/muttai -> 81 KG net @ ₹120 = ₹9,720
+  const clothSale = await saleService.create({
+    batchId: scBatchId,
+    saleDate: '2026-12-24',
+    customerName: 'QA Cloth Buyer',
+    clothWeightPerMuttai: 2,
+    muttaiWeights: [{ grossWeightKg: 45 }, { grossWeightKg: 40 }],
+    ratePerUnit: 120,
+    amountReceived: 5000,
+    paymentMethod: 'CASH',
+  });
+  assert.strictEqual(clothSale.muttaiCount, 2, 'Muttai count must be 2');
+  assert.strictEqual(clothSale.clothWeightPerMuttai, 2, 'Cloth weight per muttai must be 2');
+  assert.strictEqual(clothSale.grossWeightKg, 85, 'Total gross weight must be 85 Kg');
+  assert.strictEqual(clothSale.totalClothDeduction, 4, 'Total cloth deduction must be 4 Kg (2 x 2)');
+  assert.strictEqual(clothSale.quantitySold, 81, 'Total net weight sold must be 81 Kg');
+  assert.strictEqual(clothSale.totalSaleAmount, 9720, 'Total sales income must be 81 * 120 = 9720');
+  assert.strictEqual(clothSale.balanceDue, 4720, 'Balance receivable must be 9720 - 5000 = 4720');
+  assert.strictEqual(clothSale.muttaiItems?.[0].grossWeightKg, 45);
+  assert.strictEqual(clothSale.muttaiItems?.[0].clothWeightKg, 2);
+  assert.strictEqual(clothSale.muttaiItems?.[0].netWeightKg, 43);
+  assert.strictEqual(clothSale.muttaiItems?.[0].amount, 5160);
+  assert.strictEqual(clothSale.muttaiItems?.[1].grossWeightKg, 40);
+  assert.strictEqual(clothSale.muttaiItems?.[1].clothWeightKg, 2);
+  assert.strictEqual(clothSale.muttaiItems?.[1].netWeightKg, 38);
+  assert.strictEqual(clothSale.muttaiItems?.[1].amount, 4560);
+
+  // Inventory must be deducted by NET weight sold (81 Kg), NOT gross (85 Kg) -> 100 - 81 = 19 Kg
+  const scBatchAfter = await inventoryService.getById(scBatchId);
+  assert.strictEqual(scBatchAfter!.currentQuantity, 19, 'Inventory must deduct NET weight (100 - 81 = 19 Kg), no double deduction');
+
+  // Validation: gross weight below cloth deduction must fail
+  let belowClothBlocked = false;
+  try {
+    await saleService.create({
+      batchId: scBatchId,
+      saleDate: '2026-12-24',
+      customerName: 'QA Bad Buyer',
+      clothWeightPerMuttai: 2,
+      muttaiWeights: [{ grossWeightKg: 1.5 }],
+      ratePerUnit: 120,
+    });
+  } catch {
+    belowClothBlocked = true;
+  }
+  assert(belowClothBlocked, 'Gross weight below cloth deduction must be rejected');
+
+  // Validation: negative weight must fail
+  let negativeWeightBlocked = false;
+  try {
+    await saleService.create({
+      batchId: scBatchId,
+      saleDate: '2026-12-24',
+      customerName: 'QA Bad Buyer',
+      clothWeightPerMuttai: 2,
+      muttaiWeights: [{ grossWeightKg: -5 }],
+      ratePerUnit: 120,
+    });
+  } catch {
+    negativeWeightBlocked = true;
+  }
+  assert(negativeWeightBlocked, 'Negative gross weight must be rejected');
+
+  // Cancel sale restores NET weight (19 + 81 = 100 Kg)
+  await saleService.delete(clothSale.id);
+  const scBatchRestored = await inventoryService.getById(scBatchId);
+  assert.strictEqual(scBatchRestored!.currentQuantity, 100, 'Cancelling sale restores exact NET weight (100 Kg)');
+
+  await purchaseService.delete(scPur.id, { force: true });
+  await farmerService.delete(scFarmer.id);
+  const scLeftover = await inventoryService.getById(scBatchId).catch(() => null);
+  if (scLeftover) await inventoryService.delete(scBatchId, { force: true });
+  console.log('✅ Test 24 Passed: Muttai Sale 2 KG cloth deduction, net inventory deduction, validation & restoration verified.');
+
+  console.log('\n🎉 ALL 24 BUSINESS DOMAIN & FINANCIAL INTEGRITY TEST SUITES PASSED 100%!');
 }
 
 runTests()

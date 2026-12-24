@@ -81,8 +81,8 @@ export function DemoShowcaseModal({
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[100] bg-[#052E24]/80 backdrop-blur-md flex items-center justify-center p-4"
+          exit={{ opacity: 0, pointerEvents: 'none' }}
+          className="fixed inset-0 z-[100] bg-[#052E24]/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
           onClick={onClose}
         >
           <motion.div
@@ -91,7 +91,7 @@ export function DemoShowcaseModal({
             exit={{ opacity: 0, scale: 0.95, y: 12 }}
             transition={{ duration: 0.25 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-3xl bg-[#0B291E] border border-[#00C878]/35 text-[#F4F7F5] shadow-[0_28px_80px_rgba(0,0,0,0.65)] overflow-hidden"
+            className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-3xl bg-[#0B291E] border border-[#00C878]/35 text-[#F4F7F5] shadow-[0_28px_80px_rgba(0,0,0,0.65)] overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-[#052E24]">
               <div className="flex items-center gap-2.5">
@@ -110,7 +110,7 @@ export function DemoShowcaseModal({
               </button>
             </div>
 
-            <div className="p-6 sm:p-8 space-y-6">
+            <div className="p-6 sm:p-8 space-y-6 overflow-y-auto overscroll-contain">
               {/* Step selector pills */}
               <div className="grid grid-cols-4 gap-2">
                 {DEMO_SLIDES.map((s, idx) => (

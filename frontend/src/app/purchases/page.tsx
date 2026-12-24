@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
+import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -66,6 +67,7 @@ const createMuttaiRow = (
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export default function PurchasesPage() {
+  const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
   const prefersReduced = useReducedMotion();
   const [purchases, setPurchases] = useState<any[]>([]);
   const [farmers, setFarmers] = useState<any[]>([]);
@@ -121,6 +123,7 @@ export default function PurchasesPage() {
     setLoading(true);
     try {
       const params: any = {};
+      if (selectedBatchId) params.batchId = selectedBatchId;
       if (search) params.search = search;
       if (statusFilter) params.paymentStatus = statusFilter;
       if (showArchived) params.includeArchived = true;
@@ -140,8 +143,9 @@ export default function PurchasesPage() {
   };
 
   useEffect(() => {
+    setPurchases([]);
     fetchData();
-  }, [statusFilter, showArchived]);
+  }, [statusFilter, showArchived, selectedBatchId, batchVersion]);
 
   const resetForm = () => {
     setEditing(null);
@@ -152,7 +156,7 @@ export default function PurchasesPage() {
     setPendingFocusMuttaiId(null);
     setForm({
       farmerId: '',
-      batchId: '',
+      batchId: selectedBatchId || '',
       purchaseDate: toInputDate(),
       clothWeightPerMuttai: '2',
       quantityUnit: 'Kg',
@@ -410,6 +414,7 @@ export default function PurchasesPage() {
       setFormOpen(false);
       resetForm();
       fetchData();
+      refreshBatches();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

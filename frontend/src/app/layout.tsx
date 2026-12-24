@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AuthProvider } from '@/context/AuthContext';
+import { BatchProvider } from '@/context/BatchContext';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -24,7 +25,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#F8F7F0] text-[#202B24] font-sans antialiased">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <BatchProvider>{children}</BatchProvider>
+        </AuthProvider>
       </body>
     </html>
   );

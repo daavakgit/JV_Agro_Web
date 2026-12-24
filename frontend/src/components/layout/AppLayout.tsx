@@ -26,8 +26,18 @@ import {
   Search,
   Calendar,
   ChevronDown,
+  Layers,
+  Plus,
+  Eye,
+  Trash2,
+  Archive,
+  Check,
+  X,
 } from 'lucide-react';
-import { LoadingState } from '@/components/ui';
+import api, { getErrorMessage } from '@/lib/api';
+import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
+import { useActiveBatch } from '@/context/BatchContext';
+import { LoadingState, Modal, Button, Input, Textarea, AlertBanner, Badge } from '@/components/ui';
 import { CinematicSidebar, type SidebarNavItem } from '@/components/layout/CinematicSidebar';
 import { CinematicTractor } from '@/components/cinematic/CinematicTractor';
 import { FloatingBotanicals } from '@/components/cinematic/FloatingBotanicals';
@@ -61,12 +71,38 @@ export function AppLayout({
   backdrop?: 'default' | 'immersive' | 'luxury-ivory';
 }) {
   const { user, loading, logout, hasPermission, isAdmin, isWorker } = useAuth();
+  const {
+    batches,
+    selectedBatchId,
+    selectedBatch,
+    selectBatch,
+    createBatch,
+    deleteBatch,
+    refreshBatches,
+  } = useActiveBatch();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showBatchMenu, setShowBatchMenu] = useState(false);
+  const [createBatchOpen, setCreateBatchOpen] = useState(false);
+  const [newBatchForm, setNewBatchForm] = useState({
+    batchName: '',
+    warehouseLocation: 'Warehouse-A',
+    notes: '',
+  });
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
+  const [batchFormError, setBatchFormError] = useState('');
+  const [batchDetailsModal, setBatchDetailsModal] = useState<any>(null);
+  const [batchDetailsLoading, setBatchDetailsLoading] = useState(false);
+  const [deleteBatchTarget, setDeleteBatchTarget] = useState<{
+    batch: any;
+    errorMsg: string;
+    blocked: boolean;
+  } | null>(null);
+  const [deleteBatchSubmitting, setDeleteBatchSubmitting] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const prefersReduced = useReducedMotion();
 
@@ -88,6 +124,22 @@ export function AppLayout({
     window.addEventListener('keydown', handleShortcut);
     return () => window.removeEventListener('keydown', handleShortcut);
   }, []);
+
+  // Safety guard: release any stale body scroll lock after route navigation when no modal dialog is open
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const openDialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (openDialogs.length === 0) {
+        if (document.body.style.overflow === 'hidden') {
+          document.body.style.overflow = '';
+        }
+        if (document.documentElement.style.overflow === 'hidden') {
+          document.documentElement.style.overflow = '';
+        }
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
 
   if (loading || !user || isWorker) {
     return (
@@ -116,6 +168,108 @@ export function AppLayout({
     if (matchedNav) {
       router.push(matchedNav.href);
       setSearchQuery('');
+    }
+  };
+
+  const openBatchDetails = async (batchIdToOpen: string) => {
+    if (!batchIdToOpen) return;
+    setShowBatchMenu(false);
+    setBatchDetailsLoading(true);
+    setBatchDetailsModal({ id: batchIdToOpen });
+    try {
+      const res = await api.get(`/inventory/${batchIdToOpen}`);
+      setBatchDetailsModal(res.data?.data || null);
+    } catch {
+      const fallback = batches.find((b) => b.id === batchIdToOpen) || null;
+      setBatchDetailsModal(fallback);
+    } finally {
+      setBatchDetailsLoading(false);
+    }
+  };
+
+  const handleSelectBatchFromHeader = (id: string, openDetails = false) => {
+    selectBatch(id);
+    setShowBatchMenu(false);
+    if (id && openDetails) {
+      openBatchDetails(id);
+    }
+  };
+
+  const handleCreateNewBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBatchFormError('');
+    setBatchSubmitting(true);
+    try {
+      const created = await createBatch({
+        batchName: newBatchForm.batchName.trim() || undefined,
+        warehouseLocation: newBatchForm.warehouseLocation.trim() || 'Warehouse-A',
+        notes: newBatchForm.notes.trim() || undefined,
+      });
+      setCreateBatchOpen(false);
+      setNewBatchForm({ batchName: '', warehouseLocation: 'Warehouse-A', notes: '' });
+      openBatchDetails(created.id);
+    } catch (err) {
+      setBatchFormError(getErrorMessage(err));
+    } finally {
+      setBatchSubmitting(false);
+    }
+  };
+
+  const openDeleteBatchConfirm = (batch: any) => {
+    setShowBatchMenu(false);
+    setDeleteBatchTarget({ batch, errorMsg: '', blocked: false });
+  };
+
+  const handleConfirmDeleteBatch = async (force = false) => {
+    if (!deleteBatchTarget?.batch) return;
+    setDeleteBatchSubmitting(true);
+    setDeleteBatchTarget((prev) => (prev ? { ...prev, errorMsg: '' } : null));
+    try {
+      const targetId = deleteBatchTarget.batch.id;
+      await deleteBatch(targetId, force);
+      if (batchDetailsModal?.id === targetId) {
+        setBatchDetailsModal(null);
+      }
+      setDeleteBatchTarget(null);
+    } catch (err: any) {
+      const status = err?.response?.status;
+      setDeleteBatchTarget((prev) =>
+        prev
+          ? {
+              ...prev,
+              errorMsg: getErrorMessage(err),
+              blocked: status === 409,
+            }
+          : null
+      );
+    } finally {
+      setDeleteBatchSubmitting(false);
+    }
+  };
+
+  const handleArchiveBatchInstead = async () => {
+    if (!deleteBatchTarget?.batch) return;
+    setDeleteBatchSubmitting(true);
+    setDeleteBatchTarget((prev) => (prev ? { ...prev, errorMsg: '' } : null));
+    try {
+      const targetId = deleteBatchTarget.batch.id;
+      await api.patch(`/inventory/${targetId}/archive`, {
+        reason: 'Archived from header batch selector',
+      });
+      if (selectedBatchId === targetId) {
+        selectBatch('');
+      }
+      if (batchDetailsModal?.id === targetId) {
+        setBatchDetailsModal(null);
+      }
+      await refreshBatches();
+      setDeleteBatchTarget(null);
+    } catch (err) {
+      setDeleteBatchTarget((prev) =>
+        prev ? { ...prev, errorMsg: getErrorMessage(err) } : null
+      );
+    } finally {
+      setDeleteBatchSubmitting(false);
     }
   };
 
@@ -152,8 +306,8 @@ export function AppLayout({
         onCloseMobile={() => setSidebarOpen(false)}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 relative overflow-x-hidden">
+      {/* Main Content Area (overflow-x-clip avoids creating a nested scroll container that breaks scrolling & sticky headers) */}
+      <div className="flex-1 flex flex-col min-w-0 relative overflow-x-clip">
         {/* Full-Bleed Sunlit Agricultural Backdrop when immersive (Executive Dashboard) */}
         {isImmersive && (
           <div className="pointer-events-none fixed lg:absolute inset-0 z-0 overflow-hidden flex flex-col" aria-hidden="true">
@@ -315,6 +469,175 @@ export function AppLayout({
                 Ctrl+K
               </kbd>
             </form>
+
+            {/* Header Batch Selector + Add Batch Option */}
+            <div className="relative flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBatchMenu((v) => !v);
+                  setShowNotifs(false);
+                  setShowProfileMenu(false);
+                }}
+                className={
+                  isImmersive
+                    ? 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-[#C5A46D]/45 text-xs font-semibold text-white shadow-sm transition-all max-w-[200px]'
+                    : 'inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F7F5EE] border border-[#DFDCD0] hover:border-[#C5A46D] text-xs font-semibold text-[#0B2B20] shadow-sm transition-all max-w-[200px]'
+                }
+                title="Select or switch active business batch"
+              >
+                <Layers className={isImmersive ? 'w-3.5 h-3.5 text-[#F6E6C6] shrink-0' : 'w-3.5 h-3.5 text-[#176B45] shrink-0'} />
+                <span className="truncate">
+                  {selectedBatch ? selectedBatch.batchNumber : 'All Batches'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+              </button>
+
+              {selectedBatch && (
+                <button
+                  type="button"
+                  onClick={() => openBatchDetails(selectedBatch.id)}
+                  className={
+                    isImmersive
+                      ? 'p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[#F6E6C6] border border-white/20 transition-colors'
+                      : 'p-1.5 rounded-xl bg-[#E8EFE9] hover:bg-[#176B45] text-[#176B45] hover:text-white border border-[#176B45]/20 transition-colors'
+                  }
+                  title="View Selected Batch Details"
+                  aria-label="View Selected Batch Details"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {hasPermission('inventory') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBatchFormError('');
+                    setShowBatchMenu(false);
+                    setCreateBatchOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#C5A46D] hover:bg-[#B49158] text-[#0B2B20] text-xs font-bold shadow-sm transition-all active:scale-95 whitespace-nowrap"
+                  title="Create a new fresh batch"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Add Batch</span>
+                </button>
+              )}
+
+              <AnimatePresence>
+                {showBatchMenu && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                    transition={{ duration: 0.16 }}
+                    className="absolute right-0 top-11 w-80 bg-white border border-[#DFDCD0] rounded-2xl shadow-[0_20px_44px_-12px_rgba(11,43,32,0.32)] p-2 z-50"
+                  >
+                    <div className="px-3 py-2 border-b border-[#EAECE6] flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B2B20]">
+                        Select Active Batch
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowBatchMenu(false)}
+                        className="text-[#6A7870] hover:text-[#0B2B20]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto py-1.5 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectBatchFromHeader('')}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs transition-colors ${
+                          !selectedBatchId
+                            ? 'bg-[#E8EFE9] text-[#0B2B20] font-bold border border-[#176B45]/25'
+                            : 'hover:bg-[#F7F5EE] text-[#26342D]'
+                        }`}
+                      >
+                        <div>
+                          <p className="font-semibold">All Batches (Combined)</p>
+                          <p className="text-[10px] text-[#6A7870]">
+                            View totals across all tobacco batches
+                          </p>
+                        </div>
+                        {!selectedBatchId && <Check className="w-4 h-4 text-[#176B45]" />}
+                      </button>
+
+                      {batches.map((b) => {
+                        const isSel = selectedBatchId === b.id;
+                        return (
+                          <div
+                            key={b.id}
+                            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors ${
+                              isSel
+                                ? 'bg-[#E8EFE9] text-[#0B2B20] border border-[#176B45]/30'
+                                : 'hover:bg-[#F7F5EE] text-[#26342D]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleSelectBatchFromHeader(b.id, true)}
+                              className="flex-1 text-left min-w-0"
+                            >
+                              <p className="font-mono font-bold text-[#176B45] truncate">
+                                {b.batchNumber}{' '}
+                                <span className="font-sans font-semibold text-[#0B2B20]">
+                                  • {b.farmerName}
+                                </span>
+                              </p>
+                              <p className="text-[10px] text-[#6A7870] truncate">
+                                Stock: {formatNumber(b.currentQuantity)} {b.quantityUnit} • {b.processingStatus}
+                              </p>
+                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openBatchDetails(b.id)}
+                                className="p-1.5 rounded-lg bg-white border border-[#DFDCD0] text-[#176B45] hover:bg-[#176B45] hover:text-white transition-colors"
+                                title="Show Batch Details"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              {hasPermission('inventory') && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteBatchConfirm(b)}
+                                  className="p-1.5 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-600 hover:text-white transition-colors"
+                                  title="Delete Batch"
+                                  aria-label={`Delete batch ${b.batchNumber}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {hasPermission('inventory') && (
+                      <div className="pt-1.5 mt-1 border-t border-[#EAECE6]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowBatchMenu(false);
+                            setBatchFormError('');
+                            setCreateBatchOpen(true);
+                          }}
+                          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-white text-xs font-bold hover:opacity-95 transition-opacity"
+                        >
+                          <Plus className="w-3.5 h-3.5 text-[#F6E6C6]" />
+                          Create New Batch (Start Fresh Records)
+                        </button>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
             {/* Current Business Date Pill */}
             <div
@@ -487,8 +810,407 @@ export function AppLayout({
           transition={{ duration: 0.24, ease: 'easeOut' }}
           className="relative z-10 flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto"
         >
+          {selectedBatch && (
+            <div className="mb-4 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#0B2B20] via-[#124A35] to-[#176B45] text-white border border-[#C5A46D]/45 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#C5A46D]/25 text-[#F6E6C6] font-mono font-bold border border-[#C5A46D]/40">
+                  <Layers className="w-3.5 h-3.5" />
+                  {selectedBatch.batchNumber}
+                </span>
+                <span className="font-semibold">{selectedBatch.farmerName}</span>
+                <span className="text-white/75">
+                  • Current Stock: {formatNumber(selectedBatch.currentQuantity)} {selectedBatch.quantityUnit} • Stage: {selectedBatch.processingStatus}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openBatchDetails(selectedBatch.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[#F6E6C6] font-semibold transition-colors"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Batch Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectBatch('')}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium transition-colors"
+                >
+                  Show All Batches
+                </button>
+              </div>
+            </div>
+          )}
+
           {children}
         </motion.main>
+
+        {/* Header Modal: Create New Fresh Batch */}
+        <Modal
+          isOpen={createBatchOpen}
+          onClose={() => !batchSubmitting && setCreateBatchOpen(false)}
+          title="Start New Batch"
+          subtitle="Create a new batch to start Dashboard, Purchases, Inventory, Processing, Sales, Expenses, and Reports fresh."
+          variant="luxury3d"
+          headerIcon={<Layers className="w-5 h-5" />}
+          size="sm"
+        >
+          <form onSubmit={handleCreateNewBatch} className="space-y-4">
+            {batchFormError && (
+              <AlertBanner
+                type="error"
+                message={batchFormError}
+                onDismiss={() => setBatchFormError('')}
+              />
+            )}
+            <div className="rounded-xl bg-[#F7F5EE] border border-[#DFDCD0] px-3.5 py-2.5 text-xs text-[#26342D]">
+              Selecting this new batch starts all operational &amp; financial records fresh from 0 while keeping your registered Farmers and Workers available.
+            </div>
+            <Input
+              label="Batch Label / Season Name"
+              value={newBatchForm.batchName}
+              onChange={(e) => setNewBatchForm({ ...newBatchForm, batchName: e.target.value })}
+              placeholder="e.g. Batch 2 — Harvest Lot"
+            />
+            <Input
+              label="Warehouse Location"
+              value={newBatchForm.warehouseLocation}
+              onChange={(e) =>
+                setNewBatchForm({ ...newBatchForm, warehouseLocation: e.target.value })
+              }
+              placeholder="Warehouse-A"
+            />
+            <Textarea
+              label="Notes (Optional)"
+              value={newBatchForm.notes}
+              onChange={(e) => setNewBatchForm({ ...newBatchForm, notes: e.target.value })}
+              placeholder="Lot remarks or season notes..."
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E4E7DF]">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={batchSubmitting}
+                onClick={() => setCreateBatchOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" loading={batchSubmitting}>
+                <Plus className="w-4 h-4" />
+                Create &amp; Select Batch
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Global Batch Details Modal */}
+        <Modal
+          isOpen={!!batchDetailsModal}
+          onClose={() => setBatchDetailsModal(null)}
+          title={`Batch Details — ${batchDetailsModal?.batchNumber || ''}`}
+          subtitle={batchDetailsModal?.farmerName || 'Loading batch summary...'}
+          variant="luxury3d"
+          headerIcon={<Layers className="w-5 h-5" />}
+          size="lg"
+        >
+          {batchDetailsLoading ? (
+            <LoadingState message="Loading complete batch details..." />
+          ) : batchDetailsModal ? (
+            <div className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-[#F7F5EE] border border-[#DFDCD0]">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#6A7870]">
+                    Batch Code
+                  </p>
+                  <p className="font-mono font-bold text-[#176B45] mt-0.5">
+                    {batchDetailsModal.batchNumber}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#6A7870]">
+                    Stage
+                  </p>
+                  <div className="mt-0.5">
+                    <Badge variant="green">{batchDetailsModal.processingStatus}</Badge>
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#6A7870]">
+                    Initial / Current Stock
+                  </p>
+                  <p className="font-bold text-[#0B2B20] mt-0.5 tabular-nums">
+                    {formatNumber(batchDetailsModal.initialQuantity)} /{' '}
+                    {formatNumber(batchDetailsModal.currentQuantity)}{' '}
+                    {batchDetailsModal.quantityUnit || 'Kg'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#6A7870]">
+                    Warehouse Location
+                  </p>
+                  <p className="font-semibold text-[#0B2B20] mt-0.5">
+                    {batchDetailsModal.warehouseLocation || 'Warehouse-A'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-white border border-[#E4E7DF]">
+                  <p className="text-[10px] font-semibold uppercase text-[#6A7870]">Purchases</p>
+                  <p className="text-base font-bold text-[#0B2B20] mt-0.5 tabular-nums">
+                    {batchDetailsModal.linkedPurchases?.length ??
+                      batchDetailsModal.purchases?.length ??
+                      batchDetailsModal.purchaseCount ??
+                      0}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-[#E4E7DF]">
+                  <p className="text-[10px] font-semibold uppercase text-[#6A7870]">
+                    Processing Logs
+                  </p>
+                  <p className="text-base font-bold text-[#0B2B20] mt-0.5 tabular-nums">
+                    {batchDetailsModal.workLogs?.length ?? batchDetailsModal.workLogsCount ?? 0}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-[#E4E7DF]">
+                  <p className="text-[10px] font-semibold uppercase text-[#6A7870]">Sales Invoices</p>
+                  <p className="text-base font-bold text-[#176B45] mt-0.5 tabular-nums">
+                    {batchDetailsModal.sales?.length ?? batchDetailsModal.salesCount ?? 0}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-white border border-[#E4E7DF]">
+                  <p className="text-[10px] font-semibold uppercase text-[#6A7870]">
+                    Created / Date
+                  </p>
+                  <p className="text-sm font-semibold text-[#0B2B20] mt-0.5">
+                    {formatDate(batchDetailsModal.purchaseDate)}
+                  </p>
+                </div>
+              </div>
+
+              {Array.isArray(batchDetailsModal.linkedPurchases) &&
+                batchDetailsModal.linkedPurchases.length > 0 && (
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#5C6B62] mb-2">
+                      Purchases in This Batch
+                    </p>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {batchDetailsModal.linkedPurchases.map((p: any) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#FAF9F5] border border-[#E4E7DF] text-xs"
+                        >
+                          <span className="font-mono font-bold text-[#176B45]">
+                            {p.purchaseNumber} • {p.farmerName}
+                          </span>
+                          <span className="font-bold text-[#0B2B20] tabular-nums">
+                            {formatNumber(p.tobaccoQuantity)} {p.quantityUnit} •{' '}
+                            {formatCurrency(p.purchaseAmount)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {Array.isArray(batchDetailsModal.batchEvents) &&
+                batchDetailsModal.batchEvents.length > 0 && (
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#5C6B62] mb-2">
+                      Recent Activity Timeline
+                    </p>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {batchDetailsModal.batchEvents.slice(0, 6).map((ev: any) => (
+                        <div
+                          key={ev.id}
+                          className="px-3 py-2 rounded-xl bg-white border border-[#E4E7DF] text-xs"
+                        >
+                          <p className="font-medium text-[#0B2B20]">{ev.description}</p>
+                          <p className="text-[10px] text-[#6A7870] mt-0.5">
+                            {formatDate(ev.createdAt)} • {ev.recordedBy || 'System'}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-[#E4E7DF]">
+                <div className="flex flex-wrap gap-2">
+                  {hasPermission('purchases') && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        selectBatch(batchDetailsModal.id);
+                        setBatchDetailsModal(null);
+                        router.push('/purchases');
+                      }}
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                      Go to Purchases
+                    </Button>
+                  )}
+                  {hasPermission('inventory') && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        selectBatch(batchDetailsModal.id);
+                        setBatchDetailsModal(null);
+                        router.push('/inventory');
+                      }}
+                    >
+                      <Warehouse className="w-3.5 h-3.5" />
+                      Go to Inventory
+                    </Button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {hasPermission('inventory') && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={() => openDeleteBatchConfirm(batchDetailsModal)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Batch
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setBatchDetailsModal(null)}
+                  >
+                    Close
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
+
+        {/* Confirm Delete Batch Modal */}
+        <Modal
+          isOpen={!!deleteBatchTarget}
+          onClose={() => !deleteBatchSubmitting && setDeleteBatchTarget(null)}
+          title={
+            deleteBatchTarget?.blocked
+              ? 'Batch Has Linked Records'
+              : 'Delete Batch'
+          }
+          subtitle={
+            deleteBatchTarget?.batch
+              ? `${deleteBatchTarget.batch.batchNumber} • ${deleteBatchTarget.batch.farmerName || 'Batch'}`
+              : ''
+          }
+          variant="luxury3d"
+          headerIcon={<Trash2 className="w-5 h-5" />}
+          size="sm"
+        >
+          {deleteBatchTarget?.batch && (
+            <div className="space-y-4 text-sm">
+              {deleteBatchTarget.errorMsg && (
+                <AlertBanner
+                  type="error"
+                  message={deleteBatchTarget.errorMsg}
+                  onDismiss={() =>
+                    setDeleteBatchTarget((prev) =>
+                      prev ? { ...prev, errorMsg: '' } : null
+                    )
+                  }
+                />
+              )}
+
+              <div className="p-3.5 rounded-xl bg-[#F7F5EE] border border-[#DFDCD0] space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#6A7870]">Batch Number</span>
+                  <strong className="font-mono text-[#176B45]">
+                    {deleteBatchTarget.batch.batchNumber}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6A7870]">Label / Farmer</span>
+                  <strong className="text-[#0B2B20]">
+                    {deleteBatchTarget.batch.farmerName}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6A7870]">Current Stock</span>
+                  <strong className="text-[#0B2B20] tabular-nums">
+                    {formatNumber(deleteBatchTarget.batch.currentQuantity)}{' '}
+                    {deleteBatchTarget.batch.quantityUnit || 'Kg'}
+                  </strong>
+                </div>
+              </div>
+
+              {deleteBatchTarget.blocked ? (
+                <p className="text-xs text-[#5C6B62] leading-relaxed">
+                  You can safely <strong>Archive</strong> this batch to hide it from active lists while keeping all history, or <strong>Delete Permanently</strong> to remove the batch and unlink its records.
+                </p>
+              ) : (
+                <p className="text-xs text-[#5C6B62] leading-relaxed">
+                  Are you sure you want to delete{' '}
+                  <strong className="text-[#0B2B20]">
+                    {deleteBatchTarget.batch.batchNumber}
+                  </strong>
+                  ? If this batch is currently selected, the dashboard will switch back to{' '}
+                  <strong>All Batches</strong>.
+                </p>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-[#E4E7DF]">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={deleteBatchSubmitting}
+                  onClick={() => setDeleteBatchTarget(null)}
+                >
+                  Cancel
+                </Button>
+                {deleteBatchTarget.blocked ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="gold"
+                      size="sm"
+                      loading={deleteBatchSubmitting}
+                      onClick={handleArchiveBatchInstead}
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      Archive Instead
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      loading={deleteBatchSubmitting}
+                      onClick={() => handleConfirmDeleteBatch(true)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Permanently
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    loading={deleteBatchSubmitting}
+                    onClick={() => handleConfirmDeleteBatch(false)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Batch
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     </div>
   );

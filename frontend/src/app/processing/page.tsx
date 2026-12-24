@@ -11,6 +11,7 @@ import {
   PROCESSING_STAGES,
 } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { useActiveBatch } from '@/context/BatchContext';
 import {
   Card,
   PageHeader,
@@ -53,6 +54,7 @@ const STAGE_ORDER_MAP: Record<string, number> = {
 
 export default function ProcessingPage() {
   const prefersReduced = useReducedMotion();
+  const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
   const [stageCards, setStageCards] = useState<any[]>([]);
   const [totals, setTotals] = useState({
     totalWorkerSalary: 0,
@@ -71,7 +73,7 @@ export default function ProcessingPage() {
   const [stageFilter, setStageFilter] = useState('');
   const [workerTypeFilter, setWorkerTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [batchFilter, setBatchFilter] = useState('');
+  const [batchFilter, setBatchFilter] = useState(() => selectedBatchId || '');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -139,9 +141,14 @@ export default function ProcessingPage() {
   };
 
   useEffect(() => {
+    setBatchFilter(selectedBatchId || '');
+  }, [selectedBatchId, batchVersion]);
+
+  useEffect(() => {
+    if (selectedBatchId && batchFilter !== selectedBatchId) return;
     setPage(1);
     fetchData();
-  }, [stageFilter, workerTypeFilter, statusFilter, batchFilter, startDate, endDate]);
+  }, [stageFilter, workerTypeFilter, statusFilter, batchFilter, startDate, endDate, selectedBatchId, batchVersion]);
 
   const activeWorkers = workers.filter((w) => w.status === 'ACTIVE');
   const openBatches = batches.filter((b) => !b.isArchived && !b.isCompleted);
@@ -160,7 +167,7 @@ export default function ProcessingPage() {
       unitsCount: String(units),
       rateApplied: firstWorker ? String(rate) : '0',
       totalSalary: firstWorker ? String(units * rate) : '0',
-      batchId: batchFilter || '',
+      batchId: selectedBatchId || batchFilter || '',
       notes: '',
     });
     setModalOpen(true);
@@ -266,7 +273,7 @@ export default function ProcessingPage() {
         );
       }
       setModalOpen(false);
-      await fetchData();
+      await Promise.all([fetchData(), refreshBatches()]);
     } catch (err) {
       setFormError(getErrorMessage(err));
     } finally {
@@ -287,7 +294,7 @@ export default function ProcessingPage() {
     try {
       await api.delete(`/processing/stage-workers/${entry.id}`);
       setSuccess('Stage worker salary entry deleted.');
-      await fetchData();
+      await Promise.all([fetchData(), refreshBatches()]);
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -298,7 +305,7 @@ export default function ProcessingPage() {
     setStageFilter('');
     setWorkerTypeFilter('');
     setStatusFilter('');
-    setBatchFilter('');
+    setBatchFilter(selectedBatchId || '');
     setStartDate('');
     setEndDate('');
     setPage(1);

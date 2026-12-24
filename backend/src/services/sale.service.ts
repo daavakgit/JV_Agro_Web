@@ -3,13 +3,16 @@ import prisma from '../lib/prisma.js';
 
 const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
+export const DEFAULT_SALE_CLOTH_WEIGHT_PER_MUTTAI = 2;
+
 export interface CreateSaleInput {
   batchId?: string;
   saleDate: string;
   customerName: string;
   customerPhone?: string;
   customerAddress?: string;
-  muttaiWeights?: Array<number | { weightKg: number }>;
+  clothWeightPerMuttai?: number;
+  muttaiWeights?: Array<number | { weightKg?: number; grossWeightKg?: number }>;
   quantitySold?: number;
   ratePerUnit: number;
   amountPaid?: number;
@@ -140,39 +143,77 @@ export class SaleService {
       throw new Error('Agreed price per KG must be greater than zero.');
     }
 
-    // Parse Muttai Weight Details if provided
+    // Parse Muttai Weight Details with per-muttai cloth tare deduction
     const rawMuttaiList = Array.isArray(data.muttaiWeights) ? data.muttaiWeights : [];
+    const usesGrossObjects = rawMuttaiList.some(
+      (entry) => typeof entry === 'object' && entry !== null && entry.grossWeightKg !== undefined
+    );
+    const rawCloth =
+      data.clothWeightPerMuttai !== undefined && data.clothWeightPerMuttai !== null
+        ? Number(data.clothWeightPerMuttai)
+        : usesGrossObjects
+        ? DEFAULT_SALE_CLOTH_WEIGHT_PER_MUTTAI
+        : 0;
+    if (!Number.isFinite(rawCloth) || rawCloth < 0) {
+      throw new Error('Cloth weight per muttai cannot be negative.');
+    }
+    const clothWeightPerMuttai = round2(rawCloth);
+
     const muttaiRows: Array<{
       muttaiNo: number;
       weightKg: number;
+      grossWeightKg: number;
+      clothWeightKg: number;
+      netWeightKg: number;
       ratePerKg: number;
       amount: number;
     }> = [];
 
     if (rawMuttaiList.length > 0) {
       rawMuttaiList.forEach((entry, idx) => {
-        const w = typeof entry === 'number' ? Number(entry) : Number(entry?.weightKg);
-        if (isNaN(w) || w <= 0) {
+        const rawGross =
+          typeof entry === 'number'
+            ? Number(entry)
+            : Number(entry?.grossWeightKg ?? entry?.weightKg);
+        if (!Number.isFinite(rawGross) || rawGross < 0) {
+          throw new Error(`Muttai #${idx + 1} gross weight cannot be negative.`);
+        }
+        if (clothWeightPerMuttai === 0 && rawGross <= 0) {
           throw new Error(`Muttai #${idx + 1} weight must be greater than zero.`);
         }
-        const roundedW = round2(w);
+        const grossWeightKg = round2(rawGross);
+        if (grossWeightKg < clothWeightPerMuttai) {
+          throw new Error(
+            `Muttai #${idx + 1} gross weight (${grossWeightKg} KG) must be greater than or equal to cloth deduction (${clothWeightPerMuttai} KG).`
+          );
+        }
+        const netWeightKg = Math.max(0, round2(grossWeightKg - clothWeightPerMuttai));
         muttaiRows.push({
           muttaiNo: idx + 1,
-          weightKg: roundedW,
+          weightKg: netWeightKg,
+          grossWeightKg,
+          clothWeightKg: clothWeightPerMuttai,
+          netWeightKg,
           ratePerKg: ratePerUnit,
-          amount: round2(roundedW * ratePerUnit),
+          amount: round2(netWeightKg * ratePerUnit),
         });
       });
     }
 
     const muttaiCount = muttaiRows.length;
+    const totalGrossWeightKg =
+      muttaiCount > 0
+        ? round2(muttaiRows.reduce((sum, m) => sum + m.grossWeightKg, 0))
+        : round2(Number(data.quantitySold) || 0);
+    const totalClothDeduction =
+      muttaiCount > 0 ? round2(muttaiCount * clothWeightPerMuttai) : 0;
     const quantitySold =
       muttaiCount > 0
-        ? round2(muttaiRows.reduce((sum, m) => sum + m.weightKg, 0))
+        ? round2(muttaiRows.reduce((sum, m) => sum + m.netWeightKg, 0))
         : round2(Number(data.quantitySold));
 
     if (isNaN(quantitySold) || quantitySold <= 0) {
-      throw new Error('Total weight sold must be greater than zero.');
+      throw new Error('Total net weight sold must be greater than zero.');
     }
 
     const totalSaleAmount = round2(quantitySold * ratePerUnit);
@@ -259,6 +300,9 @@ export class SaleService {
             customerPhone: data.customerPhone?.trim() || null,
             customerAddress: data.customerAddress?.trim() || null,
             muttaiCount,
+            clothWeightPerMuttai: muttaiCount > 0 ? clothWeightPerMuttai : 0,
+            grossWeightKg: totalGrossWeightKg,
+            totalClothDeduction,
             quantitySold,
             quantityUnit: resolvedQuantityUnit,
             ratePerUnit,
@@ -284,8 +328,13 @@ export class SaleService {
 
         // Record Batch Timeline Event when linked to a batch
         if (batch) {
-          const muttaiSummary = muttaiCount > 0 ? `${muttaiCount} muttai (` : '';
-          const muttaiClose = muttaiCount > 0 ? ')' : '';
+          const muttaiSummary =
+            muttaiCount > 0
+              ? totalClothDeduction > 0
+                ? `${muttaiCount} muttai (${totalGrossWeightKg} ${batch.quantityUnit} gross - ${totalClothDeduction} ${batch.quantityUnit} cloth = `
+                : `${muttaiCount} muttai (`
+              : '';
+          const muttaiClose = muttaiCount > 0 ? ' net)' : '';
           await tx.batchEvent.create({
             data: {
               batchId: batch.id,
@@ -344,6 +393,9 @@ export class SaleService {
       customerPhone: data.customerPhone?.trim() || '',
       customerAddress: data.customerAddress?.trim() || '',
       muttaiCount,
+      clothWeightPerMuttai: muttaiCount > 0 ? clothWeightPerMuttai : 0,
+      grossWeightKg: totalGrossWeightKg,
+      totalClothDeduction,
       quantitySold,
       quantityUnit: resolvedQuantityUnit,
       ratePerUnit,
@@ -371,7 +423,13 @@ export class SaleService {
         quantityChanged: -quantitySold,
         fromStatus: prevStatus,
         toStatus: batch.processingStatus,
-        description: `Sold ${muttaiCount > 0 ? `${muttaiCount} muttai (` : ''}${quantitySold} ${batch.quantityUnit}${muttaiCount > 0 ? ')' : ''} to ${data.customerName.trim()} (Invoice #${invoiceNumber})`,
+        description: `Sold ${
+          muttaiCount > 0
+            ? totalClothDeduction > 0
+              ? `${muttaiCount} muttai (${totalGrossWeightKg} ${batch.quantityUnit} gross - ${totalClothDeduction} ${batch.quantityUnit} cloth = `
+              : `${muttaiCount} muttai (`
+            : ''
+        }${quantitySold} ${batch.quantityUnit}${muttaiCount > 0 ? ' net)' : ''} to ${data.customerName.trim()} (Invoice #${invoiceNumber})`,
         recordedBy: 'Admin',
         createdAt: new Date().toISOString(),
       });

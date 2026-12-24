@@ -324,8 +324,11 @@ model Sale {
   customerName    String
   customerPhone   String?
   customerAddress String?
-  muttaiCount     Int              @default(0)
-  quantitySold    Float
+  muttaiCount          Int              @default(0)
+  clothWeightPerMuttai Float            @default(0)
+  grossWeightKg        Float            @default(0)
+  totalClothDeduction  Float            @default(0)
+  quantitySold         Float
   quantityUnit    String           @default("Kg")
   ratePerUnit     Float
   totalSaleAmount Float
@@ -343,9 +346,12 @@ model SaleMuttaiItem {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   saleId    String   @db.ObjectId
   sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  muttaiNo  Int
-  weightKg  Float
-  ratePerKg Float
+  muttaiNo      Int
+  weightKg      Float
+  grossWeightKg Float    @default(0)
+  clothWeightKg Float    @default(0)
+  netWeightKg   Float    @default(0)
+  ratePerKg     Float
   amount    Float
   createdAt DateTime @default(now())
 }

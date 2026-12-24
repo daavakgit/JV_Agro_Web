@@ -61,7 +61,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-[#052E24] flex flex-col justify-between">
+    <div className="relative min-h-screen w-full overflow-x-clip bg-[#052E24] flex flex-col justify-between">
       {/* Full-Screen Cinematic Scenery + Side Backlit Leaves + Horizon Farm Row */}
       <motion.div
         initial={{ scale: 1.06, opacity: 0.88 }}

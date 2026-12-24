@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, INVENTORY_STATUSES } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -27,6 +28,7 @@ const INVENTORY_PAGE_SIZE = 10;
 
 export default function InventoryPage() {
   const { isAdmin } = useAuth();
+  const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
   const prefersReduced = useReducedMotion();
   const [batches, setBatches] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
@@ -70,12 +72,13 @@ export default function InventoryPage() {
     setLoading(true);
     try {
       const params: any = {};
+      if (selectedBatchId) params.batchId = selectedBatchId;
       if (search) params.search = search;
       if (statusFilter) params.status = statusFilter;
       if (showArchived) params.includeArchived = true;
       const [listRes, sumRes] = await Promise.all([
         api.get('/inventory', { params }),
-        api.get('/inventory/summary'),
+        api.get('/inventory/summary', { params: selectedBatchId ? { batchId: selectedBatchId } : undefined }),
       ]);
       setBatches(listRes.data.data || []);
       setSummary(sumRes.data.data || null);
@@ -88,8 +91,10 @@ export default function InventoryPage() {
 
   useEffect(() => {
     setPage(1);
+    setBatches([]);
+    setSummary(null);
     fetchInventory();
-  }, [statusFilter, showArchived]);
+  }, [statusFilter, showArchived, selectedBatchId, batchVersion]);
 
   const openStatusUpdate = (batch: any) => {
     setStatusModal(batch);
@@ -112,6 +117,7 @@ export default function InventoryPage() {
       setSuccess(`Batch ${statusModal.batchNumber} updated to "${newStatus}".`);
       setStatusModal(null);
       fetchInventory();
+      refreshBatches();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -187,6 +193,7 @@ export default function InventoryPage() {
       setSuccess(`Batch ${batchActionModal.batch.batchNumber} deleted permanently.`);
       setBatchActionModal(null);
       fetchInventory();
+      refreshBatches();
     } catch (err: any) {
       const msg = getErrorMessage(err);
       setError(msg);
