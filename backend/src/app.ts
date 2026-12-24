@@ -24,12 +24,44 @@ import workerPortalRoutes from './routes/workerPortal.routes.js';
 export const createApp = () => {
   const app = express();
 
-  // Middleware
+  // Middleware: Explicit CORS with credentials enabled for host-scoped HttpOnly cookies
+  const configuredOrigins = (process.env.CORS_ORIGINS || process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const staticAllowedOrigins = new Set([
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'https://jvweb.vercel.app',
+    ...configuredOrigins,
+  ]);
+  const isAllowedOrigin = (origin?: string): boolean => {
+    if (!origin) return true;
+    if (staticAllowedOrigins.has(origin)) return true;
+    try {
+      const { hostname, protocol } = new URL(origin);
+      if (protocol === 'https:' && hostname.endsWith('.jvweb.vercel.app')) return true;
+      if (protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1')) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  };
+
   app.use(
     cors({
-      origin: '*',
+      origin: (origin, callback) => {
+        if (isAllowedOrigin(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error(`Origin ${origin} is not allowed by CORS`));
+        }
+      },
+      credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-JV-Portal'],
     })
   );
   app.use(express.json());

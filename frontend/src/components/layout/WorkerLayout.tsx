@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
-import { LoadingState } from '@/components/ui';
 import {
   LayoutDashboard,
   ClipboardList,
@@ -18,7 +18,6 @@ import {
   X,
   Leaf,
   ChevronRight,
-  AlertTriangle,
 } from 'lucide-react';
 
 interface WorkerNavItem {
@@ -28,7 +27,7 @@ interface WorkerNavItem {
 }
 
 const WORKER_NAV_ITEMS: WorkerNavItem[] = [
-  { label: 'My Dashboard', href: '/worker', icon: LayoutDashboard },
+  { label: 'My Dashboard', href: '/worker/dashboard', icon: LayoutDashboard },
   { label: 'My Work Log', href: '/worker/work-logs', icon: ClipboardList },
   { label: 'My Salary', href: '/worker/salaries', icon: Wallet },
   { label: 'My Advances', href: '/worker/advances', icon: HandCoins },
@@ -47,35 +46,27 @@ export function WorkerLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const prefersReduced = useReducedMotion();
 
   useEffect(() => {
     if (!loading && !user) {
       router.replace('/login');
     } else if (!loading && user && !isWorker) {
-      router.replace('/dashboard');
-    } else if (
-      !loading &&
-      user &&
-      isWorker &&
-      user.mustChangePassword &&
-      pathname !== '/worker/change-password'
-    ) {
-      router.replace('/worker/change-password');
+      router.replace('/admin/dashboard');
     }
-  }, [loading, user, isWorker, pathname, router]);
+  }, [loading, user, isWorker, router]);
 
   if (loading || !user || !isWorker) {
     return (
-      <div className="min-h-screen bg-[#F8F7F0] flex items-center justify-center">
-        <LoadingState message="Loading your J&V Agro Worker Portal..." />
-      </div>
-    );
-  }
-
-  if (user.mustChangePassword && pathname !== '/worker/change-password') {
-    return (
-      <div className="min-h-screen bg-[#F8F7F0] flex items-center justify-center">
-        <LoadingState message="Redirecting to Change Temporary Password..." />
+      <div className="min-h-screen bg-[#F5F3ED] flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#171A18] border border-[#B08D57]/50 flex items-center justify-center text-[#D8C29A] shadow-sm">
+            <Leaf className="w-5 h-5 stroke-[1.75]" />
+          </div>
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-[#85877F]">
+            J&amp;V Agro Worker Portal
+          </p>
+        </div>
       </div>
     );
   }
@@ -86,145 +77,197 @@ export function WorkerLayout({
     'My Worker Portal';
 
   return (
-    <div className="min-h-screen bg-[#F8F7F0] flex text-[#202B24]">
+    <div className="min-h-screen bg-[#F5F3ED] flex text-[#242923]">
       {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#173F2A]/50 lg:hidden no-print"
+          className="fixed inset-0 z-40 bg-[#171A18]/60 backdrop-blur-[2px] lg:hidden no-print"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Worker Sidebar */}
+      {/* Obsidian Luxury Sidebar */}
       <aside
         className={cn(
-          'fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#173F2A] text-white flex flex-col transition-transform duration-200 ease-in-out shrink-0 no-print',
+          'fixed lg:sticky top-0 inset-y-0 left-0 z-50 lg:h-screen w-64 bg-[#171A18] text-[#F5F3ED] flex flex-col shrink-0 overflow-hidden select-none no-print',
+          'border-r border-[#2B302C] transition-transform duration-300 ease-out lg:transition-none',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         )}
       >
-        <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
-          <Link href="/worker" className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D4A84B] text-[#173F2A] flex items-center justify-center shadow-sm shrink-0">
-              <Leaf className="w-6 h-6 stroke-[2.2]" />
+        {/* Subtle bronze edge hairline */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-0 bottom-0 w-px bg-gradient-to-b from-[#B08D57]/40 via-transparent to-[#B08D57]/25"
+        />
+
+        {/* Brand Logo Header */}
+        <div className="px-5 py-6 border-b border-white/[0.08] flex items-center justify-between">
+          <Link
+            href="/worker/dashboard"
+            onClick={() => setSidebarOpen(false)}
+            className="flex items-center gap-3 group min-w-0"
+          >
+            <div className="w-9 h-9 rounded-lg border border-[#B08D57]/60 bg-[#222623] text-[#D8C29A] flex items-center justify-center shrink-0 transition-colors duration-250 group-hover:border-[#D8C29A]">
+              <Leaf className="w-4 h-4 stroke-[1.8]" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold tracking-wide text-white leading-tight truncate">
-                J&amp;V AGRO
+              <h2 className="text-[13px] font-semibold tracking-[0.14em] text-[#F5F3ED] leading-tight truncate uppercase">
+                J&amp;V Agro
               </h2>
-              <p className="text-[10px] font-medium uppercase tracking-widest text-[#D4A84B] truncate mt-0.5">
-                Worker Portal
+              <p className="text-[9.5px] font-medium uppercase tracking-[0.22em] text-[#B08D57] truncate mt-1">
+                Employee Portal
               </p>
             </div>
           </Link>
           <button
+            type="button"
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10"
+            className="lg:hidden p-1.5 rounded-lg text-[#D8C29A]/70 hover:text-[#F5F3ED] hover:bg-white/[0.06] transition-colors"
             aria-label="Close sidebar"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto overscroll-contain">
+          <p className="px-3.5 pb-2 text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#85877F]">
+            Workspace
+          </p>
           {WORKER_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
-            const disabled = Boolean(user.mustChangePassword && item.href !== '/worker/change-password');
             return (
               <Link
                 key={item.href}
-                href={disabled ? '/worker/change-password' : item.href}
+                href={item.href}
                 onClick={() => setSidebarOpen(false)}
-                className={cn(
-                  'flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-medium transition-colors duration-150',
-                  isActive
-                    ? 'bg-[#245C3A] text-white shadow-sm border border-[#D4A84B]/30'
-                    : disabled
-                    ? 'text-white/35 cursor-not-allowed'
-                    : 'text-white/80 hover:text-white hover:bg-white/5'
-                )}
+                className="block relative group"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Icon
-                    className={cn(
-                      'w-4 h-4 shrink-0',
-                      isActive ? 'text-[#D4A84B]' : 'text-white/60'
-                    )}
-                  />
-                  <span className="truncate">{item.label}</span>
+                <div
+                  className={cn(
+                    'relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13.5px] transition-colors duration-250',
+                    isActive
+                      ? 'text-[#F5F3ED]'
+                      : 'text-[#B4B6AE] hover:text-[#F5F3ED] hover:bg-white/[0.04]'
+                  )}
+                >
+                  {isActive && (
+                    <motion.div
+                      layoutId="jvWorkerObsidianActive"
+                      transition={{ duration: prefersReduced ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-xl bg-[#242923] border border-[#B08D57]/35"
+                    >
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[2.5px] h-5 rounded-r-full bg-[#B08D57]" />
+                    </motion.div>
+                  )}
+
+                  <div className="relative z-10 flex items-center gap-3 min-w-0">
+                    <Icon
+                      className={cn(
+                        'w-[17px] h-[17px] shrink-0 stroke-[1.65] transition-colors duration-250',
+                        isActive ? 'text-[#D8C29A]' : 'text-[#85877F] group-hover:text-[#D8C29A]'
+                      )}
+                    />
+                    <span className={cn('truncate', isActive ? 'font-medium' : 'font-normal')}>
+                      {item.label}
+                    </span>
+                  </div>
+                  {isActive && <ChevronRight className="relative z-10 w-3.5 h-3.5 text-[#B08D57]" />}
                 </div>
-                {isActive && <ChevronRight className="w-3.5 h-3.5 text-[#D4A84B]" />}
               </Link>
             );
           })}
+        </nav>
 
+        {/* Refined Logout & Footer */}
+        <div className="px-3 py-4 border-t border-white/[0.08] space-y-3">
           <button
             type="button"
             onClick={logout}
-            className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-medium text-red-200 hover:text-white hover:bg-red-500/20 transition-colors mt-2"
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] text-[#C8BEB0] hover:text-[#F5F3ED] hover:bg-white/[0.05] transition-colors duration-250"
           >
-            <LogOut className="w-4 h-4 shrink-0" />
+            <LogOut className="w-[17px] h-[17px] shrink-0 stroke-[1.65] text-[#B08D57]" />
             <span>Logout</span>
           </button>
-        </nav>
 
-        <div className="px-5 py-4 border-t border-white/10 bg-[#123221]">
-          <p className="text-[11px] italic text-[#D4A84B]/90">
-            &ldquo;Rooted in Tradition. Built on Trust.&rdquo;
-          </p>
+          <div className="px-3.5 pt-2.5 border-t border-white/[0.06]">
+            <p className="text-[10px] tracking-[0.14em] uppercase text-[#85877F]">
+              J&amp;V Agro Industries
+            </p>
+            <p className="text-[10.5px] italic text-[#D8C29A]/70 mt-0.5">
+              Rooted in Tradition. Built on Trust.
+            </p>
+          </div>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-[#E5E9E2] px-4 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-30 no-print">
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 relative overflow-x-clip">
+        {/* Minimal Executive Top Header */}
+        <header className="sticky top-0 z-30 h-[68px] bg-[#F5F3ED]/95 backdrop-blur-sm border-b border-[#E8E3D9] px-4 sm:px-6 lg:px-10 flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 min-w-0">
             <button
+              type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-[#E5E9E2] text-[#202B24] hover:bg-[#F8F7F0]"
+              className="lg:hidden p-2 rounded-lg border border-[#E8E3D9] bg-[#FFFEFA] text-[#242923] hover:border-[#B08D57]/50 transition-colors"
               aria-label="Open menu"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <h1 className="text-base sm:text-lg font-bold text-[#202B24] truncate">
-              {resolvedTitle}
-            </h1>
+            <div className="min-w-0">
+              <p className="hidden sm:block text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#85877F]">
+                J&amp;V Agro Industries
+              </p>
+              <h1 className="text-base sm:text-[17px] font-semibold text-[#242923] tracking-[-0.015em] truncate">
+                {resolvedTitle}
+              </h1>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="text-right hidden sm:block">
-              <p className="text-xs font-semibold text-[#202B24] leading-tight">{user.name}</p>
-              <p className="text-[11px] font-medium text-[#245C3A]">@{user.username} • Worker</p>
+          <div className="flex items-center gap-3 sm:gap-4">
+            <div className="hidden sm:flex items-center gap-3 pl-4 border-l border-[#E8E3D9]">
+              <div className="text-right">
+                <p className="text-[13px] font-semibold text-[#242923] leading-tight">
+                  {user.name}
+                </p>
+                <p className="text-[11px] text-[#85877F] mt-0.5">
+                  @{user.username} <span className="text-[#B08D57] mx-1">•</span>{' '}
+                  <span className="uppercase tracking-[0.1em] text-[10px] font-medium">
+                    Worker
+                  </span>
+                </p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-[#171A18] border border-[#B08D57]/55 text-[#D8C29A] flex items-center justify-center font-semibold text-sm shrink-0">
+                {user.name?.charAt(0).toUpperCase() || 'W'}
+              </div>
             </div>
-            <div className="w-9 h-9 rounded-full bg-[#245C3A] text-white flex items-center justify-center font-bold text-sm">
+
+            <div className="sm:hidden w-8 h-8 rounded-full bg-[#171A18] border border-[#B08D57]/55 text-[#D8C29A] flex items-center justify-center font-semibold text-xs shrink-0">
               {user.name?.charAt(0).toUpperCase() || 'W'}
             </div>
+
             <button
+              type="button"
               onClick={logout}
-              className="p-2 rounded-lg text-[#7A857D] hover:text-red-600 hover:bg-red-50 transition-colors"
+              className="p-2 rounded-lg text-[#85877F] hover:text-[#242923] hover:bg-[#E8E3D9]/60 transition-colors"
               title="Logout"
+              aria-label="Logout"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 stroke-[1.75]" />
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
-          {user.mustChangePassword && (
-            <div className="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-sm text-amber-950 no-print">
-              <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">First-Time Login Security</p>
-                <p className="text-xs mt-0.5">
-                  Please change your temporary password below before accessing your work logs, salary details, and advances.
-                </p>
-              </div>
-            </div>
-          )}
+        <motion.main
+          initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="flex-1 p-4 sm:p-6 lg:p-10 max-w-6xl w-full mx-auto"
+        >
           {children}
-        </main>
+        </motion.main>
       </div>
     </div>
   );
 }
-

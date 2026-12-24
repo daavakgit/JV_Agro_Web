@@ -7,6 +7,13 @@ import { config } from '../config/index.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
+import {
+  ADMIN_COOKIE_NAME,
+  WORKER_COOKIE_NAME,
+  clearPortalSessionCookie,
+  getRequestedPortal,
+  setPortalSessionCookie,
+} from '../utils/authCookies.js';
 
 export const loginSchema = z.object({
   identifier: z.string().min(1, 'Email or username is required'),
@@ -83,6 +90,9 @@ export class AuthController {
       );
 
       await userService.updateLastLogin(user.id);
+
+      // Set isolated role-specific HttpOnly cookie (Admin & Worker cookies never overwrite each other)
+      setPortalSessionCookie(req, res, user.role, token, Boolean(rememberMe));
 
       res.status(200).json({
         success: true,
@@ -170,7 +180,17 @@ export class AuthController {
     }
   }
 
-  async logout(_req: Request, res: Response): Promise<void> {
+  async logout(req: Request, res: Response): Promise<void> {
+    const portal = getRequestedPortal(req);
+    if (portal === 'worker') {
+      clearPortalSessionCookie(req, res, WORKER_COOKIE_NAME);
+    } else if (portal === 'admin') {
+      clearPortalSessionCookie(req, res, ADMIN_COOKIE_NAME);
+    } else {
+      // Legacy logout without portal header clears both safely
+      clearPortalSessionCookie(req, res, ADMIN_COOKIE_NAME);
+      clearPortalSessionCookie(req, res, WORKER_COOKIE_NAME);
+    }
     res.status(200).json({ success: true, message: 'Logged out successfully' });
   }
 }

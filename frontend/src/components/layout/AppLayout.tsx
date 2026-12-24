@@ -43,7 +43,7 @@ import { CinematicTractor } from '@/components/cinematic/CinematicTractor';
 import { FloatingBotanicals } from '@/components/cinematic/FloatingBotanicals';
 
 const NAV_ITEMS: SidebarNavItem[] = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { label: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
   { label: 'Farmers', href: '/farmers', icon: Users, permission: 'farmers' },
   { label: 'Purchases', href: '/purchases', icon: ShoppingBag, permission: 'purchases' },
   { label: 'Inventory', href: '/inventory', icon: Warehouse, permission: 'inventory' },
@@ -110,7 +110,7 @@ export function AppLayout({
     if (!loading && !user) {
       router.replace('/login');
     } else if (!loading && user && isWorker) {
-      router.replace(user.mustChangePassword ? '/worker/change-password' : '/worker');
+      router.replace('/worker/dashboard');
     }
   }, [loading, user, isWorker, router]);
 

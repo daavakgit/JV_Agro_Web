@@ -1378,7 +1378,7 @@ async function runTests() {
   });
   assert(w16A.loginAccount, 'Worker A must have linked login account');
   assert.strictEqual(w16A.loginAccount.username, unameA);
-  assert.strictEqual(w16A.loginAccount.mustChangePassword, true);
+  assert.strictEqual(w16A.loginAccount.mustChangePassword, false);
   assert(!('passwordHash' in w16A.loginAccount), 'passwordHash must never be exposed');
 
   // Duplicate username must be blocked
@@ -1442,9 +1442,9 @@ async function runTests() {
   }
   assert.strictEqual(crossWorkerBlocked, true, 'Worker A must be blocked from reading Worker B receipt');
 
-  // Admin password reset sets mustChangePassword back to true & hashes password
+  // Admin password reset does not force first-time password change & hashes password
   const resetInfo = await workerService.resetWorkerPassword(w16A.id, 'newTemp789');
-  assert.strictEqual(resetInfo?.mustChangePassword, true);
+  assert.strictEqual(resetInfo?.mustChangePassword, false);
 
   // Deactivating Worker A syncs linked User account status to INACTIVE
   const deact = await workerService.setLoginAccountStatus(w16A.id, 'INACTIVE');

@@ -148,7 +148,7 @@ export function CinematicSidebar({
           )}
         >
           <Link
-            href="/dashboard"
+            href="/admin/dashboard"
             onClick={onCloseMobile}
             className="flex flex-col min-w-0 group"
             title="J&V Agro Industries Dashboard"

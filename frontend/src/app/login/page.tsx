@@ -36,8 +36,8 @@ export default function LoginPage() {
         password,
         rememberMe,
       });
-      if (res.data?.success && res.data?.token) {
-        login(res.data.token, res.data.user);
+      if (res.data?.success && res.data?.user) {
+        login(res.data.user);
       }
     } catch (err: any) {
       setError(getErrorMessage(err));

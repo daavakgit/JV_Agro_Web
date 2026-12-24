@@ -419,11 +419,12 @@ export function Modal({
   subtitle?: string;
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
-  variant?: 'default' | 'luxury3d';
+  variant?: 'default' | 'luxury3d' | 'worker';
   headerIcon?: React.ReactNode;
 }) {
   const prefersReduced = useReducedMotion();
   const isLuxury3D = variant === 'luxury3d';
+  const isWorkerModal = variant === 'worker';
   const [mounted, setMounted] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -480,7 +481,9 @@ export function Modal({
           style={{ perspective: 1200 }}
           className={cn(
             'fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 overflow-y-auto no-print',
-            isLuxury3D
+            isWorkerModal
+              ? 'bg-[#171A18]/65 backdrop-blur-[4px]'
+              : isLuxury3D
               ? 'bg-[#0B2B20]/60 backdrop-blur-[6px]'
               : 'bg-[#0B2B20]/52 backdrop-blur-[4px]'
           )}
@@ -527,15 +530,52 @@ export function Modal({
               }
               className={cn(
                 'relative w-full max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl',
-                isLuxury3D
+                isWorkerModal
+                  ? 'bg-[#FFFEFA] border border-[#E8E3D9] shadow-[0_28px_72px_-20px_rgba(23,26,24,0.42)]'
+                  : isLuxury3D
                   ? 'bg-gradient-to-b from-white via-[#FAF9F5] to-[#F7F5EE] border border-[#C5A46D]/45 shadow-[0_32px_80px_-18px_rgba(6,29,21,0.55),0_0_0_1px_rgba(255,255,255,0.4)]'
                   : 'bg-white border border-[#DFDCD0] shadow-[0_28px_70px_-15px_rgba(11,43,32,0.42)]'
               )}
             >
-              {/* Refined Champagne-Gold luxury top hairline */}
-              <div className="h-1 w-full shrink-0 bg-gradient-to-r from-[#0B2B20] via-[#C5A46D] to-[#176B45]" />
+              {/* Refined top hairline accent */}
+              <div
+                className={cn(
+                  'h-[2px] w-full shrink-0',
+                  isWorkerModal
+                    ? 'bg-gradient-to-r from-[#171A18] via-[#B08D57] to-[#D8C29A]'
+                    : 'bg-gradient-to-r from-[#0B2B20] via-[#C5A46D] to-[#176B45]'
+                )}
+              />
 
-              {isLuxury3D ? (
+              {isWorkerModal ? (
+                <div className="relative shrink-0 px-5 py-4 sm:px-6 sm:py-5 bg-[#171A18] border-b border-[#B08D57]/35">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg border border-[#B08D57]/45 bg-[#242923] text-[#D8C29A] flex items-center justify-center shrink-0">
+                        {headerIcon || <Leaf className="w-4 h-4" />}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-base sm:text-lg font-semibold text-[#F5F3ED] tracking-tight truncate">
+                          {title}
+                        </h3>
+                        {subtitle && (
+                          <p className="text-xs text-[#D8C29A]/80 mt-0.5 line-clamp-2 font-mono">
+                            {subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="p-2 rounded-lg text-[#D8C29A]/75 hover:text-[#F5F3ED] hover:bg-white/10 transition-colors shrink-0"
+                      aria-label="Close modal"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ) : isLuxury3D ? (
                 <div className="relative shrink-0 overflow-hidden px-5 py-4 sm:px-6 sm:py-5 bg-gradient-to-r from-[#0B2B20] via-[#0F392A] to-[#0B2B20] border-b-2 border-[#C5A46D]/70">
                   <div
                     aria-hidden="true"
@@ -595,7 +635,9 @@ export function Modal({
               <div
                 className={cn(
                   'flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6',
-                  isLuxury3D
+                  isWorkerModal
+                    ? 'bg-[#FFFEFA]'
+                    : isLuxury3D
                     ? 'bg-gradient-to-b from-[#FAF9F5]/85 via-white to-[#F7F5EE]/90'
                     : 'bg-gradient-to-b from-white to-[#FAF9F5]/60'
                 )}

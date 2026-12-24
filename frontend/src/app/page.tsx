@@ -18,10 +18,8 @@ export default function RootSplashPage() {
     if (!splashDone || authLoading) return;
     const targetRoute = user
       ? isWorker
-        ? user.mustChangePassword
-          ? '/worker/change-password'
-          : '/worker'
-        : '/dashboard'
+        ? '/worker/dashboard'
+        : '/admin/dashboard'
       : '/login';
     router.replace(targetRoute);
   }, [splashDone, authLoading, user, isWorker, router]);

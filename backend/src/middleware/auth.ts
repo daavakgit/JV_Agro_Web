@@ -5,6 +5,12 @@ import { AuthenticatedRequest } from '../types/index.js';
 import { userService } from '../services/user.service.js';
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
+import {
+  ADMIN_COOKIE_NAME,
+  WORKER_COOKIE_NAME,
+  getRequestedPortal,
+  parseCookies,
+} from '../utils/authCookies.js';
 
 export const authenticateJwt = async (
   req: AuthenticatedRequest,
@@ -12,13 +18,32 @@ export const authenticateJwt = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    let token: string | undefined;
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7);
+    } else {
+      const cookies = parseCookies(req.headers.cookie);
+      const portal = getRequestedPortal(req);
+      // X-JV-Portal ONLY selects which HttpOnly cookie to read; real role is ALWAYS verified from DB.
+      if (portal === 'worker') {
+        token = cookies[WORKER_COOKIE_NAME];
+      } else if (portal === 'admin') {
+        token = cookies[ADMIN_COOKIE_NAME];
+      } else {
+        const hasAdmin = Boolean(cookies[ADMIN_COOKIE_NAME]);
+        const hasWorker = Boolean(cookies[WORKER_COOKIE_NAME]);
+        if (hasAdmin && !hasWorker) token = cookies[ADMIN_COOKIE_NAME];
+        else if (hasWorker && !hasAdmin) token = cookies[WORKER_COOKIE_NAME];
+        // If both cookies exist and no portal header was sent, refuse to guess to avoid cross-portal bleed
+      }
+    }
+
+    if (!token) {
       res.status(401).json({ success: false, message: 'Authentication required. No token provided.' });
       return;
     }
 
-    const token = authHeader.substring(7);
     const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string; username: string };
 
     const user: any = await userService.findById(decoded.id);

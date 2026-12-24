@@ -55,7 +55,7 @@ export function BatchProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY) || '';
+      const saved = sessionStorage.getItem(STORAGE_KEY) || '';
       if (saved) setSelectedBatchId(saved);
     } catch {
       // ignore storage access issues
@@ -67,8 +67,8 @@ export function BatchProvider({ children }: { children: React.ReactNode }) {
     setSelectedBatchId(clean);
     setBatchVersion((v) => v + 1);
     try {
-      if (clean) localStorage.setItem(STORAGE_KEY, clean);
-      else localStorage.removeItem(STORAGE_KEY);
+      if (clean) sessionStorage.setItem(STORAGE_KEY, clean);
+      else sessionStorage.removeItem(STORAGE_KEY);
     } catch {
       // ignore storage access issues
     }
@@ -89,7 +89,7 @@ export function BatchProvider({ children }: { children: React.ReactNode }) {
         const stillExists = list.some((b) => b.id === prev);
         if (!stillExists) {
           try {
-            localStorage.removeItem(STORAGE_KEY);
+            sessionStorage.removeItem(STORAGE_KEY);
           } catch {
             // ignore
           }
@@ -131,7 +131,7 @@ export function BatchProvider({ children }: { children: React.ReactNode }) {
       setSelectedBatchId((prev) => {
         if (prev === batchId) {
           try {
-            localStorage.removeItem(STORAGE_KEY);
+            sessionStorage.removeItem(STORAGE_KEY);
           } catch {
             // ignore
           }

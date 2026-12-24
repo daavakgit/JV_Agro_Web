@@ -444,7 +444,7 @@ export class WorkerService {
             permissions: [],
             status: workerStatus,
             workerId: worker.id,
-            mustChangePassword: true,
+            mustChangePassword: false,
           });
         } catch (err) {
           // Clean up created worker so partial enrollment never leaves an inconsistent record
@@ -506,7 +506,7 @@ export class WorkerService {
         permissions: [],
         status: workerStatus,
         workerId,
-        mustChangePassword: true,
+        mustChangePassword: false,
       });
     }
 
@@ -550,7 +550,7 @@ export class WorkerService {
       permissions: [],
       status: worker.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
       workerId: worker.id,
-      mustChangePassword: true,
+      mustChangePassword: false,
     });
 
     return toSafeLoginAccount(created);
@@ -570,7 +570,7 @@ export class WorkerService {
 
     const updated = await userService.update(worker.loginAccount.id, {
       password: tempPass,
-      mustChangePassword: true,
+      mustChangePassword: false,
     });
     return toSafeLoginAccount(updated);
   }

@@ -2,15 +2,18 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
-import { Card, PageHeader, Button, AlertBanner } from '@/components/ui';
-import { KeyRound, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
+import { WorkerCard, WorkerPageHeading } from '@/components/worker/WorkerPortalUi';
+import { AlertBanner } from '@/components/ui';
+import { KeyRound, Eye, EyeOff, Loader2 } from 'lucide-react';
 
 export default function WorkerChangePasswordPage() {
-  const { user, refreshUser } = useAuth();
+  const { refreshUser } = useAuth();
   const router = useRouter();
+  const prefersReduced = useReducedMotion();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -46,7 +49,7 @@ export default function WorkerChangePasswordPage() {
       setConfirmPassword('');
       setSuccess('Your password has been updated successfully! Redirecting to My Dashboard...');
       setTimeout(() => {
-        router.push('/worker');
+        router.push('/worker/dashboard');
       }, 900);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -57,17 +60,18 @@ export default function WorkerChangePasswordPage() {
 
   return (
     <WorkerLayout pageTitle="Change Password">
-      <PageHeader
+      <WorkerPageHeading
         title="Change Password"
-        description={
-          user?.mustChangePassword
-            ? 'Replace your temporary password with a private password you can remember.'
-            : 'Update your J&V Agro Worker Portal login password.'
-        }
+        description="Update your J&V Agro Worker Portal login password."
       />
 
-      <div className="max-w-lg">
-        <Card className="p-6 sm:p-8">
+      <motion.div
+        initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        className="max-w-lg"
+      >
+        <WorkerCard className="p-6 sm:p-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
             {success && (
@@ -75,9 +79,8 @@ export default function WorkerChangePasswordPage() {
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
-                {user?.mustChangePassword ? 'Temporary Password' : 'Current Password'}{' '}
-                <span className="text-red-500">*</span>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#85877F] mb-2">
+                Current Password <span className="text-[#8F6532]">*</span>
               </label>
               <div className="relative">
                 <input
@@ -85,13 +88,14 @@ export default function WorkerChangePasswordPage() {
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current / temporary password"
-                  className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E5E9E2] rounded-xl bg-white focus:outline-none focus:border-[#245C3A]"
+                  placeholder="Enter current password"
+                  className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E8E3D9] rounded-xl bg-[#F5F3ED]/60 text-[#242923] placeholder:text-[#85877F]/70 focus:outline-none focus:bg-[#FFFEFA] focus:border-[#B08D57] transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowCurrent((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A857D] hover:text-[#202B24]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85877F] hover:text-[#242923] transition-colors"
+                  aria-label="Toggle current password visibility"
                 >
                   {showCurrent ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -99,8 +103,8 @@ export default function WorkerChangePasswordPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
-                New Password <span className="text-red-500">*</span>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#85877F] mb-2">
+                New Password <span className="text-[#8F6532]">*</span>
               </label>
               <div className="relative">
                 <input
@@ -110,12 +114,13 @@ export default function WorkerChangePasswordPage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimum 6 characters"
-                  className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E5E9E2] rounded-xl bg-white focus:outline-none focus:border-[#245C3A]"
+                  className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E8E3D9] rounded-xl bg-[#F5F3ED]/60 text-[#242923] placeholder:text-[#85877F]/70 focus:outline-none focus:bg-[#FFFEFA] focus:border-[#B08D57] transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowNew((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7A857D] hover:text-[#202B24]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85877F] hover:text-[#242923] transition-colors"
+                  aria-label="Toggle new password visibility"
                 >
                   {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -123,8 +128,8 @@ export default function WorkerChangePasswordPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#202B24] mb-1.5">
-                Confirm New Password <span className="text-red-500">*</span>
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#85877F] mb-2">
+                Confirm New Password <span className="text-[#8F6532]">*</span>
               </label>
               <input
                 type={showNew ? 'text' : 'password'}
@@ -133,27 +138,27 @@ export default function WorkerChangePasswordPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter your new password"
-                className="w-full px-3.5 py-2.5 text-sm border border-[#E5E9E2] rounded-xl bg-white focus:outline-none focus:border-[#245C3A]"
+                className="w-full px-3.5 py-2.5 text-sm border border-[#E8E3D9] rounded-xl bg-[#F5F3ED]/60 text-[#242923] placeholder:text-[#85877F]/70 focus:outline-none focus:bg-[#FFFEFA] focus:border-[#B08D57] transition-colors"
               />
             </div>
 
             <div className="pt-2">
-              <Button type="submit" loading={submitting} className="w-full justify-center py-2.5">
-                {user?.mustChangePassword ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" /> Save New Password &amp; Open My Dashboard
-                  </>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-[13.5px] font-medium text-[#F5F3ED] bg-[#171A18] hover:bg-[#242923] disabled:opacity-60 transition-colors active:scale-[0.99]"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#D8C29A]" />
                 ) : (
-                  <>
-                    <KeyRound className="w-4 h-4" /> Update Password
-                  </>
+                  <KeyRound className="w-4 h-4 text-[#D8C29A]" />
                 )}
-              </Button>
+                Update Password
+              </button>
             </div>
           </form>
-        </Card>
-      </div>
+        </WorkerCard>
+      </motion.div>
     </WorkerLayout>
   );
 }
-

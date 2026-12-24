@@ -1,8 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import api from '@/lib/api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import api, { resolvePortalFromPath } from '@/lib/api';
 
 export interface UserProfile {
   id: string;
@@ -18,12 +18,11 @@ export interface UserProfile {
 
 interface AuthContextType {
   user: UserProfile | null;
-  token: string | null;
   loading: boolean;
   isAdmin: boolean;
   isWorker: boolean;
   hasPermission: (permission: string) => boolean;
-  login: (token: string, user: UserProfile) => void;
+  login: (userOrToken: UserProfile | string, maybeUser?: UserProfile) => void;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -32,87 +31,107 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const pathname = usePathname();
   const router = useRouter();
 
-  useEffect(() => {
-    const storedToken = localStorage.getItem('jv_agro_token');
-    const storedUser = localStorage.getItem('jv_agro_user');
+  const currentPortal = resolvePortalFromPath(pathname);
 
-    if (storedToken && storedUser) {
-      try {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser));
-        // Validate token against backend
-        api
-          .get('/auth/me')
-          .then((res) => {
-            if (res.data?.user) {
-              setUser(res.data.user);
-              localStorage.setItem('jv_agro_user', JSON.stringify(res.data.user));
-            }
-          })
-          .catch(() => {
-            localStorage.removeItem('jv_agro_token');
-            localStorage.removeItem('jv_agro_user');
-            setToken(null);
-            setUser(null);
-          })
-          .finally(() => setLoading(false));
-      } catch {
-        setLoading(false);
-      }
-    } else {
-      setLoading(false);
+  // One-time cleanup of legacy shared localStorage credentials so old tokens never interfere across tabs
+  useEffect(() => {
+    try {
+      localStorage.removeItem('jv_agro_token');
+      localStorage.removeItem('jv_agro_user');
+    } catch {
+      // ignore storage errors
     }
   }, []);
 
-  const login = (newToken: string, newUser: UserProfile) => {
-    localStorage.setItem('jv_agro_token', newToken);
-    localStorage.setItem('jv_agro_user', JSON.stringify(newUser));
-    setToken(newToken);
-    setUser(newUser);
-    if (newUser.role === 'WORKER') {
-      router.push(newUser.mustChangePassword ? '/worker/change-password' : '/worker');
-    } else {
-      router.push('/dashboard');
-    }
-  };
+  // Verify the active tab's portal session directly with the backend via HttpOnly cookie
+  useEffect(() => {
+    let active = true;
 
-  const logout = () => {
-    api.post('/auth/logout').catch(() => {});
-    localStorage.removeItem('jv_agro_token');
-    localStorage.removeItem('jv_agro_user');
-    setToken(null);
+    // On /login, do not auto-redirect using another tab's cookie
+    if (pathname === '/login' || pathname?.startsWith('/login/')) {
+      setLoading(false);
+      return;
+    }
+
+    const portalHeader = currentPortal ? { 'X-JV-Portal': currentPortal } : undefined;
+    setLoading(true);
+
+    api
+      .get('/auth/me', portalHeader ? { headers: portalHeader } : undefined)
+      .then((res) => {
+        if (!active) return;
+        const verifiedUser: UserProfile | null = res.data?.user || null;
+        setUser(verifiedUser);
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentPortal, pathname === '/login']);
+
+  const login = useCallback(
+    (userOrToken: UserProfile | string, maybeUser?: UserProfile) => {
+      const nextUser =
+        typeof userOrToken === 'string' ? maybeUser || null : userOrToken;
+      if (!nextUser) return;
+      setUser(nextUser);
+      setLoading(false);
+      if (nextUser.role === 'WORKER') {
+        router.push('/worker/dashboard');
+      } else {
+        router.push('/admin/dashboard');
+      }
+    },
+    [router]
+  );
+
+  const logout = useCallback(() => {
+    const targetPortal = currentPortal || (user?.role === 'WORKER' ? 'worker' : 'admin');
+    api
+      .post('/auth/logout', undefined, { headers: { 'X-JV-Portal': targetPortal } })
+      .catch(() => {});
     setUser(null);
     router.push('/login');
-  };
+  }, [currentPortal, user?.role, router]);
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     try {
-      const res = await api.get('/auth/me');
+      const targetPortal = currentPortal || (user?.role === 'WORKER' ? 'worker' : 'admin');
+      const res = await api.get('/auth/me', { headers: { 'X-JV-Portal': targetPortal } });
       if (res.data?.user) {
         setUser(res.data.user);
-        localStorage.setItem('jv_agro_user', JSON.stringify(res.data.user));
       }
     } catch {
       // ignore
     }
-  };
+  }, [currentPortal, user?.role]);
 
   const isAdmin = user?.role === 'ADMIN';
   const isWorker = user?.role === 'WORKER';
 
-  const hasPermission = (permission: string) => {
-    if (!user || user.role === 'WORKER') return false;
-    if (user.role === 'ADMIN') return true;
-    return Array.isArray(user.permissions) && user.permissions.includes(permission);
-  };
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (!user || user.role === 'WORKER') return false;
+      if (user.role === 'ADMIN') return true;
+      return Array.isArray(user.permissions) && user.permissions.includes(permission);
+    },
+    [user]
+  );
 
   return (
     <AuthContext.Provider
-      value={{ user, token, loading, isAdmin, isWorker, hasPermission, login, logout, refreshUser }}
+      value={{ user, loading, isAdmin, isWorker, hasPermission, login, logout, refreshUser }}
     >
       {children}
     </AuthContext.Provider>
@@ -126,4 +145,3 @@ export function useAuth() {
   }
   return ctx;
 }
-

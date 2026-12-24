@@ -5,15 +5,13 @@ import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
 import {
-  Card,
-  PageHeader,
-  LoadingState,
-  EmptyState,
-  AlertBanner,
-  Badge,
-  StatCard,
-  TablePagination,
-} from '@/components/ui';
+  WorkerCard,
+  WorkerPageHeading,
+  WorkerKpiCard,
+  WorkerEmptyState,
+  WorkerTableSkeleton,
+} from '@/components/worker/WorkerPortalUi';
+import { AlertBanner, TablePagination } from '@/components/ui';
 import { HandCoins, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 
 const ADV_PAGE_SIZE = 10;
@@ -51,7 +49,7 @@ export default function WorkerAdvancesPage() {
 
   return (
     <WorkerLayout pageTitle="My Advances">
-      <PageHeader
+      <WorkerPageHeading
         title="My Advance Ledger"
         description="Track every advance you received and every deduction recovered through weekly salary statements."
       />
@@ -59,52 +57,61 @@ export default function WorkerAdvancesPage() {
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard
+        <WorkerKpiCard
           title="Total Advance Received"
           value={formatCurrency(summary.totalAdvancesIssued || 0)}
+          numericValue={Number(summary.totalAdvancesIssued) || 0}
+          formatter={formatCurrency}
           icon={HandCoins}
-          accent="gold"
+          tone="bronze"
+          delay={0.05}
         />
-        <StatCard
+        <WorkerKpiCard
           title="Total Advance Recovered"
           value={formatCurrency(summary.totalRecoveredFromSalary || 0)}
+          numericValue={Number(summary.totalRecoveredFromSalary) || 0}
+          formatter={formatCurrency}
           icon={HandCoins}
-          accent="green"
+          tone="charcoal"
+          delay={0.1}
         />
-        <StatCard
+        <WorkerKpiCard
           title="Remaining Advance Balance"
           value={formatCurrency(summary.currentOutstandingAdvance || 0)}
+          numericValue={Number(summary.currentOutstandingAdvance) || 0}
+          formatter={formatCurrency}
           icon={HandCoins}
-          accent="red"
+          tone={Number(summary.currentOutstandingAdvance) > 0 ? 'alert' : 'stone'}
+          delay={0.15}
         />
       </div>
 
-      <Card className="overflow-hidden">
+      <WorkerCard className="overflow-hidden">
         {loading ? (
-          <LoadingState message="Loading your advance transactions..." />
+          <WorkerTableSkeleton rows={5} />
         ) : events.length === 0 ? (
-          <EmptyState
+          <WorkerEmptyState
             title="No advance transactions"
             description="You have no recorded salary advances or advance deductions."
           />
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
+              <table className="w-full text-[13.5px]">
+                <thead className="bg-[#171A18] text-[10.5px] uppercase tracking-[0.14em] text-[#D8C29A] border-b border-[#B08D57]/60">
                   <tr>
-                    <th className="text-left px-4 py-3.5 font-semibold">Date</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Transaction Type</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Reference #</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Method</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Amount</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Balance After</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Details</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Date</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Transaction Type</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Reference #</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Method</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">Amount</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">Balance After</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">Details</th>
                   </tr>
                 </thead>
                 <tbody
                   key={`wadv-page-${currentPage}`}
-                  className={`divide-y divide-[#E5E9E2] ${
+                  className={`divide-y divide-[#EFECE4] ${
                     pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
                   }`}
                 >
@@ -112,40 +119,42 @@ export default function WorkerAdvancesPage() {
                     <tr
                       key={ev.id || idx}
                       style={{ '--row-delay': `${idx * 22}ms` } as React.CSSProperties}
-                      className="jv-stagger-row hover:bg-[#F8F7F0]/60"
+                      className="jv-stagger-row even:bg-[#FAF8F4] hover:bg-[#F5F3ED]/85 transition-colors duration-200"
                     >
-                      <td className="px-4 py-3.5 text-[#7A857D] whitespace-nowrap">
+                      <td className="px-5 py-4 text-[#85877F] whitespace-nowrap">
                         {formatDate(ev.date)}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-5 py-4">
                         {ev.entryType === 'ADVANCE_GIVEN' ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#9B7523]">
-                            <ArrowUpRight className="w-4 h-4" /> Advance Received
+                          <span className="inline-flex items-center gap-1 font-medium text-[#8F6532]">
+                            <ArrowUpRight className="w-4 h-4 text-[#B08D57]" /> Advance Received
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                            <ArrowDownLeft className="w-4 h-4" /> Deducted from Salary
+                          <span className="inline-flex items-center gap-1 font-medium text-[#242923]">
+                            <ArrowDownLeft className="w-4 h-4 text-[#85877F]" /> Deducted from Salary
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3.5 font-mono text-xs font-bold text-[#245C3A]">
+                      <td className="px-5 py-4 font-mono text-xs font-semibold text-[#B08D57]">
                         {ev.referenceNumber}
                       </td>
-                      <td className="px-4 py-3.5">
-                        <Badge variant="neutral">{ev.paymentMethod || 'CASH'}</Badge>
+                      <td className="px-5 py-4">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#F5F3ED] text-[#242923] border border-[#E8E3D9]">
+                          {ev.paymentMethod || 'CASH'}
+                        </span>
                       </td>
                       <td
-                        className={`px-4 py-3.5 text-right font-bold ${
-                          ev.entryType === 'ADVANCE_GIVEN' ? 'text-[#9B7523]' : 'text-emerald-700'
+                        className={`px-5 py-4 text-right font-semibold tabular-nums ${
+                          ev.entryType === 'ADVANCE_GIVEN' ? 'text-[#8F6532]' : 'text-[#242923]'
                         }`}
                       >
                         {ev.entryType === 'ADVANCE_GIVEN' ? '+' : '-'}
                         {formatCurrency(Math.abs(Number(ev.amount) || 0))}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-semibold text-[#202B24]">
+                      <td className="px-5 py-4 text-right font-semibold text-[#242923] tabular-nums">
                         {formatCurrency(ev.runningBalance || 0)}
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-[#7A857D]">{ev.notes}</td>
+                      <td className="px-5 py-4 text-xs text-[#85877F]">{ev.notes}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -163,7 +172,7 @@ export default function WorkerAdvancesPage() {
             />
           </>
         )}
-      </Card>
+      </WorkerCard>
     </WorkerLayout>
   );
 }
