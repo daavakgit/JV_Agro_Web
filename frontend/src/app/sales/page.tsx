@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
+import { downloadSaleInvoicePdf } from '@/lib/saleInvoicePdf';
 import { useActiveBatch } from '@/context/BatchContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
@@ -23,7 +24,7 @@ import {
 } from '@/components/ui';
 import {
   Plus,
-  Printer,
+  FileDown,
   Trash2,
   TrendingUp,
   IndianRupee,
@@ -109,8 +110,21 @@ export default function SalesPage() {
   const [payError, setPayError] = useState('');
   const [paySubmitting, setPaySubmitting] = useState(false);
 
-  // Printable Invoice Modal
+  // Printable / Downloadable Invoice Modal
   const [invoice, setInvoice] = useState<any>(null);
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+
+  const handleDownloadInvoicePdf = () => {
+    if (!invoice) return;
+    setPdfDownloading(true);
+    try {
+      downloadSaleInvoicePdf(invoice);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setPdfDownloading(false);
+    }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -678,7 +692,7 @@ export default function SalesPage() {
                                 size="sm"
                                 variant="outline"
                                 onClick={() => setInvoice(s)}
-                                title="View & Print Invoice"
+                                title="View & Download PDF Invoice"
                                 className="hover:scale-[1.02] hover:-translate-y-0.5"
                               >
                                 <Eye className="w-3.5 h-3.5" />
@@ -1219,7 +1233,7 @@ export default function SalesPage() {
         subtitle={invoice?.invoiceNumber}
         size="lg"
         variant="luxury3d"
-        headerIcon={<Printer className="w-5 h-5" />}
+        headerIcon={<FileDown className="w-5 h-5" />}
       >
         {invoice && (
           <div className="space-y-5 print-container">
@@ -1397,11 +1411,13 @@ export default function SalesPage() {
                 Close
               </Button>
               <Button
-                onClick={() => window.print()}
+                type="button"
+                loading={pdfDownloading}
+                onClick={handleDownloadInvoicePdf}
                 className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
               >
-                <Printer className="w-4 h-4 text-[#F6E6C6]" />
-                Print Invoice
+                <FileDown className="w-4 h-4 text-[#F6E6C6]" />
+                Download PDF
               </Button>
             </div>
           </div>
