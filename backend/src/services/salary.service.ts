@@ -6,6 +6,7 @@ import {
   PayrollWeekDay,
   formatDisplayDate,
   getOverlapDateRange,
+  getPayrollWeekForDate,
   listConsecutivePayrollPeriods,
   normalizeWeekStartDay,
   periodsOverlap,
@@ -1027,6 +1028,397 @@ export class SalaryService {
           r.settledSalary !== null ||
           r.totalOutstandingAdvance > 0
       ),
+    };
+  }
+
+  /**
+   * Read-only consolidated unsettled salary view across ALL consecutive payroll weeks.
+   * Preserves every original Monday–Sunday week record and salary locking rule.
+   * Never merges, alters, or deletes database records.
+   */
+  async getConsolidatedUnsettledSalaries() {
+    const weekStartDay = await this.getConfiguredWeekStartDay();
+    const currentWeekPeriod = getPayrollWeekForDate(new Date(), weekStartDay);
+    const workers = await workerService.getAll();
+
+    let allSalaries: any[] = [];
+    let allWorkLogs: any[] = [];
+    let allAdvances: any[] = [];
+
+    if (dbManager.isUsingPrisma()) {
+      [allSalaries, allWorkLogs, allAdvances] = await Promise.all([
+        prisma.weeklySalary.findMany({
+          include: { workLogs: true },
+          orderBy: [{ weekEndDate: 'desc' }, { createdAt: 'desc' }],
+        }),
+        prisma.workerWorkLog.findMany({
+          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+        }),
+        prisma.workerAdvance.findMany({
+          orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+        }),
+      ]);
+    } else {
+      const store = dbManager.getRawStore();
+      allSalaries = store.weeklySalaries
+        .map((s) => ({
+          ...s,
+          workLogs: store.workerWorkLogs.filter((l) => l.salaryId === s.id),
+        }))
+        .sort((a, b) => new Date(b.weekEndDate).getTime() - new Date(a.weekEndDate).getTime());
+      allWorkLogs = [...store.workerWorkLogs].sort(
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+      );
+      allAdvances = [...store.workerAdvances].sort(
+        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+      );
+    }
+
+    const audit = await this.getOverlapAudit();
+    const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+    // Group raw records by workerId to avoid N+1 remote DB queries
+    const salariesByWorker = new Map<string, any[]>();
+    for (const s of allSalaries) {
+      const list = salariesByWorker.get(s.workerId) || [];
+      list.push(s);
+      salariesByWorker.set(s.workerId, list);
+    }
+
+    const logsByWorker = new Map<string, any[]>();
+    for (const l of allWorkLogs) {
+      const list = logsByWorker.get(l.workerId) || [];
+      list.push(l);
+      logsByWorker.set(l.workerId, list);
+    }
+
+    const advancesByWorker = new Map<string, any[]>();
+    for (const a of allAdvances) {
+      const list = advancesByWorker.get(a.workerId) || [];
+      list.push(a);
+      advancesByWorker.set(a.workerId, list);
+    }
+
+    const rows = workers.map((w: any) => {
+      const workerSalaries = (salariesByWorker.get(w.id) || []).slice().sort((a, b) => {
+        const diff = new Date(a.weekStartDate).getTime() - new Date(b.weekStartDate).getTime();
+        if (diff !== 0) return diff;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
+      const workerLogs = logsByWorker.get(w.id) || [];
+      const workerAdvances = advancesByWorker.get(w.id) || [];
+
+      // Deduplicate and apply exact same locking/coverage check as buildWorkerPayrollContext
+      const seenLogIds = new Set<string>();
+      const unsettledLogs: any[] = [];
+      let settledLogsCount = 0;
+
+      for (const log of workerLogs) {
+        if (seenLogIds.has(log.id)) continue;
+        seenLogIds.add(log.id);
+
+        if (log.isLocked || log.salaryId) {
+          settledLogsCount += 1;
+          continue;
+        }
+
+        const logYmd = toYmd(log.date);
+        const coveringSlip = workerSalaries.find((s) => {
+          const sStart = toYmd(s.weekStartDate);
+          const sEnd = toYmd(s.weekEndDate);
+          return (
+            logYmd >= sStart &&
+            logYmd <= sEnd &&
+            new Date(log.createdAt).getTime() <= new Date(s.createdAt).getTime()
+          );
+        });
+
+        if (coveringSlip) {
+          settledLogsCount += 1;
+        } else {
+          unsettledLogs.push(log);
+        }
+      }
+
+      // Group unsettled logs into consecutive Monday–Sunday payroll week buckets
+      const weekBuckets = new Map<
+        string,
+        {
+          weekStartDate: string;
+          weekEndDate: string;
+          periodLabel: string;
+          isCurrentWeek: boolean;
+          unitsCount: number;
+          earnedAmount: number;
+          logsCount: number;
+          workLogs: any[];
+          advancesInWeek: any[];
+          existingSlipsInWeek: any[];
+        }
+      >();
+
+      for (const log of unsettledLogs) {
+        const ymd = toYmd(log.date);
+        const week = getPayrollWeekForDate(ymd, weekStartDay);
+        const dt = new Date(`${ymd}T00:00:00.000Z`);
+        const dayName = SHORT_DAYS[dt.getUTCDay()] || '';
+
+        let bucket = weekBuckets.get(week.weekStartDate);
+        if (!bucket) {
+          const existingSlipsInWeek = workerSalaries
+            .filter((s) =>
+              periodsOverlap(week.weekStartDate, week.weekEndDate, s.weekStartDate, s.weekEndDate)
+            )
+            .map((s) => ({
+              id: s.id,
+              salaryNumber: s.salaryNumber,
+              weekStartDate: toYmd(s.weekStartDate),
+              weekEndDate: toYmd(s.weekEndDate),
+              periodLabel: `${formatDisplayDate(s.weekStartDate)} – ${formatDisplayDate(s.weekEndDate)}`,
+              grossSalary: Number(s.grossSalary) || 0,
+              amountPaid: Number(s.amountPaid) || 0,
+              remainingSalary: Number(s.remainingSalary) || 0,
+              paymentStatus: s.paymentStatus,
+            }));
+
+          const advancesInWeek = workerAdvances
+            .filter((a) => {
+              const ay = toYmd(a.date);
+              return ay >= week.weekStartDate && ay <= week.weekEndDate;
+            })
+            .map((a) => ({
+              id: a.id,
+              advanceNumber: a.advanceNumber,
+              date: toYmd(a.date),
+              amount: Number(a.amount) || 0,
+              remainingAmount: Number(a.remainingAmount ?? a.amount) || 0,
+              paymentMethod: a.paymentMethod || 'CASH',
+              notes: a.notes || a.reason || '',
+            }));
+
+          bucket = {
+            weekStartDate: week.weekStartDate,
+            weekEndDate: week.weekEndDate,
+            periodLabel: `${formatDisplayDate(week.weekStartDate)} – ${formatDisplayDate(week.weekEndDate)}`,
+            isCurrentWeek: week.isCurrentWeek,
+            unitsCount: 0,
+            earnedAmount: 0,
+            logsCount: 0,
+            workLogs: [],
+            advancesInWeek,
+            existingSlipsInWeek,
+          };
+          weekBuckets.set(week.weekStartDate, bucket);
+        }
+
+        const units = Number(log.unitsCount) || 0;
+        const earned = Number(log.totalEarnings) || 0;
+        bucket.unitsCount = round2(bucket.unitsCount + units);
+        bucket.earnedAmount = round2(bucket.earnedAmount + earned);
+        bucket.logsCount += 1;
+        bucket.workLogs.push({
+          id: log.id,
+          date: ymd,
+          dayName,
+          workType: log.workType,
+          unitsCount: units,
+          rateApplied: Number(log.rateApplied) || 0,
+          totalEarnings: earned,
+          notes: log.notes || '',
+        });
+      }
+
+      const unsettledWeeks = Array.from(weekBuckets.values()).sort((a, b) =>
+        a.weekStartDate.localeCompare(b.weekStartDate)
+      );
+
+      // Existing partial / pending salary statements (never double-counted with unsettled work logs)
+      const unpaidSlips = workerSalaries
+        .filter((s) => Number(s.remainingSalary) > 0)
+        .map((s) => ({
+          ...s,
+          periodLabel: `${formatDisplayDate(s.weekStartDate)} – ${formatDisplayDate(s.weekEndDate)}`,
+          hasOverlapFlag: (audit.flaggedMap.get(s.id) || []).length > 0,
+        }));
+
+      const latestSlip =
+        workerSalaries.length > 0
+          ? {
+              ...workerSalaries[workerSalaries.length - 1],
+              periodLabel: `${formatDisplayDate(workerSalaries[workerSalaries.length - 1].weekStartDate)} – ${formatDisplayDate(workerSalaries[workerSalaries.length - 1].weekEndDate)}`,
+            }
+          : null;
+
+      const unsettledWorkUnits = round2(
+        unsettledLogs.reduce((sum, l) => sum + (Number(l.unitsCount) || 0), 0)
+      );
+      const unsettledWorkEarnings = round2(
+        unsettledLogs.reduce((sum, l) => sum + (Number(l.totalEarnings) || 0), 0)
+      );
+      const unpaidSlipsBalance = round2(
+        unpaidSlips.reduce((sum, s) => sum + (Number(s.remainingSalary) || 0), 0)
+      );
+      const totalUnsettledSalary = round2(unsettledWorkEarnings + unpaidSlipsBalance);
+      const outstandingAdvance = Math.max(0, round2(Number(w.outstandingAdvance) || 0));
+      const hasUnsettledSalary = unsettledLogs.length > 0 || unpaidSlips.length > 0;
+
+      const salaryStatus:
+        | 'UNSETTLED_AND_PARTIAL'
+        | 'UNSETTLED'
+        | 'PARTIAL_DUE'
+        | 'SETTLED'
+        | 'NO_PENDING' =
+        unsettledLogs.length > 0 && unpaidSlips.length > 0
+          ? 'UNSETTLED_AND_PARTIAL'
+          : unsettledLogs.length > 0
+          ? 'UNSETTLED'
+          : unpaidSlips.length > 0
+          ? 'PARTIAL_DUE'
+          : workerSalaries.length > 0
+          ? 'SETTLED'
+          : 'NO_PENDING';
+
+      // Full actual salary & advance history for this worker (preserved intact)
+      const salaryHistoryItems = workerSalaries.map((s) => ({
+        id: `sal-${s.id}`,
+        recordId: s.id,
+        entryType: 'SALARY' as const,
+        referenceNumber: s.salaryNumber,
+        sortDate: toYmd(s.weekEndDate),
+        sortTs: new Date(s.createdAt).getTime(),
+        dateOrWeek: `${formatDisplayDate(s.weekStartDate)} – ${formatDisplayDate(s.weekEndDate)}`,
+        salaryEarned: Number(s.grossSalary) || 0,
+        salaryPaid: Number(s.amountPaid) || 0,
+        remainingSalary: Number(s.remainingSalary) || 0,
+        advanceGiven: Number(s.newAdvance) || 0,
+        advanceDeducted: Number(s.advanceDeduction) || 0,
+        remainingAdvance: Number(s.outstandingAdvance) || 0,
+        paymentMethod: s.paymentMethod || 'CASH',
+        paymentStatus: s.paymentStatus || 'PAID',
+        hasOverlapFlag: (audit.flaggedMap.get(s.id) || []).length > 0,
+      }));
+
+      const advanceHistoryItems = workerAdvances.map((a) => ({
+        id: `adv-${a.id}`,
+        recordId: a.id,
+        entryType: 'ADVANCE' as const,
+        referenceNumber: a.advanceNumber,
+        sortDate: toYmd(a.date),
+        sortTs: new Date(a.createdAt).getTime(),
+        dateOrWeek: formatDisplayDate(a.date),
+        salaryEarned: null,
+        salaryPaid: null,
+        remainingSalary: null,
+        advanceGiven: Number(a.amount) || 0,
+        advanceDeducted: null,
+        remainingAdvance: Number(a.remainingAmount ?? a.amount) || 0,
+        paymentMethod: a.paymentMethod || 'CASH',
+        paymentStatus: a.status || 'PENDING_DEDUCTION',
+        hasOverlapFlag: false,
+      }));
+
+      const historyRows = [...salaryHistoryItems, ...advanceHistoryItems].sort((a, b) => {
+        if (b.sortDate !== a.sortDate) return b.sortDate.localeCompare(a.sortDate);
+        return b.sortTs - a.sortTs;
+      });
+
+      return {
+        workerId: w.id,
+        workerName: w.name,
+        phone: w.phone || '',
+        workerType: w.workerType,
+        wageCalculationType: w.wageCalculationType,
+        defaultRate: Number(w.defaultRate) || 0,
+        status: w.status,
+        unsettledLogsCount: unsettledLogs.length,
+        settledLogsCount,
+        unsettledWeeksCount: unsettledWeeks.length,
+        unsettledWorkUnits,
+        unsettledWorkEarnings,
+        unpaidSlipsCount: unpaidSlips.length,
+        unpaidSlipsBalance,
+        totalUnsettledSalary,
+        outstandingAdvance,
+        hasUnsettledSalary,
+        salaryStatus,
+        unsettledWeeks,
+        unpaidSlips,
+        latestSlip,
+        historyRows,
+        totalSlipsCount: workerSalaries.length,
+      };
+    });
+
+    const visibleRows = rows.filter(
+      (r) =>
+        r.hasUnsettledSalary ||
+        r.status === 'ACTIVE' ||
+        r.outstandingAdvance > 0 ||
+        r.totalSlipsCount > 0
+    );
+
+    const unsettledRows = visibleRows.filter((r) => r.hasUnsettledSalary);
+
+    const totalWorkersWithUnsettledSalary = unsettledRows.length;
+    const totalUnsettledWorkDays = round2(
+      unsettledRows
+        .filter((r) => r.wageCalculationType !== 'PUDI_COUNT')
+        .reduce((sum, r) => sum + r.unsettledWorkUnits, 0)
+    );
+    const totalUnsettledPieceUnits = round2(
+      unsettledRows
+        .filter((r) => r.wageCalculationType === 'PUDI_COUNT')
+        .reduce((sum, r) => sum + r.unsettledWorkUnits, 0)
+    );
+    const totalUnsettledWorkEarnings = round2(
+      unsettledRows.reduce((sum, r) => sum + r.unsettledWorkEarnings, 0)
+    );
+    const totalUnpaidSlipsBalance = round2(
+      unsettledRows.reduce((sum, r) => sum + r.unpaidSlipsBalance, 0)
+    );
+    const totalPendingSalary = round2(
+      unsettledRows.reduce((sum, r) => sum + r.totalUnsettledSalary, 0)
+    );
+    const totalOutstandingAdvance = round2(
+      visibleRows.reduce((sum, r) => sum + r.outstandingAdvance, 0)
+    );
+
+    // Sort unsettled workers first (highest pending first), then alphabetically
+    visibleRows.sort((a, b) => {
+      if (a.hasUnsettledSalary !== b.hasUnsettledSalary) {
+        return a.hasUnsettledSalary ? -1 : 1;
+      }
+      if (b.totalUnsettledSalary !== a.totalUnsettledSalary) {
+        return b.totalUnsettledSalary - a.totalUnsettledSalary;
+      }
+      return a.workerName.localeCompare(b.workerName);
+    });
+
+    return {
+      payrollWeekStartDay: weekStartDay,
+      currentWeekPeriod: {
+        weekStartDate: currentWeekPeriod.weekStartDate,
+        weekEndDate: currentWeekPeriod.weekEndDate,
+        periodLabel: `${formatDisplayDate(currentWeekPeriod.weekStartDate)} – ${formatDisplayDate(currentWeekPeriod.weekEndDate)}`,
+      },
+      summary: {
+        totalWorkersWithUnsettledSalary,
+        totalUnsettledWorkDays,
+        totalUnsettledPieceUnits,
+        totalUnsettledWorkEarnings,
+        totalUnpaidSlipsBalance,
+        totalPendingSalary,
+        totalOutstandingAdvance,
+      },
+      rows: visibleRows,
+      audit: {
+        hasIssues: audit.hasIssues,
+        overlapCount: audit.overlapCount,
+        flaggedSalaryIds: audit.flaggedSalaryIds,
+        totalDuplicateExposure: audit.totalDuplicateExposure,
+        cases: audit.cases,
+      },
     };
   }
 

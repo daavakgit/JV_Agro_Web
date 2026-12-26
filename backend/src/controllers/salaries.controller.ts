@@ -53,6 +53,15 @@ export class SalariesController {
     }
   }
 
+  async getConsolidated(_req: Request, res: Response): Promise<void> {
+    try {
+      const data = await salaryService.getConsolidatedUnsettledSalaries();
+      res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
   async getPayrollSheet(req: Request, res: Response): Promise<void> {
     try {
       const weekStartDate = String(req.query.weekStartDate || '');

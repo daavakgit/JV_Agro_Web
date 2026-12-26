@@ -14,6 +14,7 @@ router.use(authenticateJwt);
 router.get('/', requirePermission('salaries'), salariesController.getAll);
 router.get('/periods', requirePermission('salaries'), salariesController.getConfigAndAudit);
 router.get('/audit', requirePermission('salaries'), salariesController.getConfigAndAudit);
+router.get('/consolidated', requirePermission('salaries'), salariesController.getConsolidated);
 router.get('/sheet', requirePermission('salaries'), salariesController.getPayrollSheet);
 router.get('/worker-detail', requirePermission('salaries'), salariesController.getWorkerSalaryDetails);
 router.get('/history', requirePermission('salaries'), salariesController.getPaymentHistory);

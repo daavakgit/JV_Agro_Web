@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
@@ -26,9 +26,7 @@ import {
   Wallet,
   HandCoins,
   Users,
-  CalendarRange,
-  ChevronLeft,
-  ChevronRight,
+  CalendarDays,
   ChevronDown,
   ChevronUp,
   CheckCircle2,
@@ -40,52 +38,100 @@ import {
   Eye,
   IndianRupee,
   Sparkles,
+  Search,
+  Layers,
 } from 'lucide-react';
 
-interface PayrollPeriodOption {
-  weekStartDate: string;
-  weekEndDate: string;
-  startDayName: string;
-  endDayName: string;
-  label: string;
-  isCurrentWeek: boolean;
+interface UnsettledWorkLogItem {
+  id: string;
+  date: string;
+  dayName: string;
+  workType: string;
+  unitsCount: number;
+  rateApplied: number;
+  totalEarnings: number;
+  notes: string;
 }
 
-interface SheetRow {
+interface UnsettledWeekBucket {
+  weekStartDate: string;
+  weekEndDate: string;
+  periodLabel: string;
+  isCurrentWeek: boolean;
+  unitsCount: number;
+  earnedAmount: number;
+  logsCount: number;
+  workLogs: UnsettledWorkLogItem[];
+  advancesInWeek: Array<{
+    id: string;
+    advanceNumber: string;
+    date: string;
+    amount: number;
+    remainingAmount: number;
+    paymentMethod: string;
+    notes: string;
+  }>;
+  existingSlipsInWeek: Array<{
+    id: string;
+    salaryNumber: string;
+    weekStartDate: string;
+    weekEndDate: string;
+    periodLabel: string;
+    grossSalary: number;
+    amountPaid: number;
+    remainingSalary: number;
+    paymentStatus: string;
+  }>;
+}
+
+interface ConsolidatedWorkerRow {
   workerId: string;
   workerName: string;
+  phone: string;
   workerType: string;
   wageCalculationType: string;
   defaultRate: number;
   status: string;
-  weekStartDate: string;
-  weekEndDate: string;
-  periodLabel: string;
-  rowState: 'SETTLED' | 'ALL_LOGS_SETTLED' | 'INVALID_PERIOD' | 'READY';
-  settledSalary: any | null;
-  priorSlipsInWeek?: any[];
-  salaryNumber: string | null;
-  totalWork: number;
-  grossEarnedSalary: number;
-  previousAdvanceBalance: number;
-  advancesGivenDuringWeek: number;
+  unsettledLogsCount: number;
+  settledLogsCount: number;
+  unsettledWeeksCount: number;
+  unsettledWorkUnits: number;
+  unsettledWorkEarnings: number;
+  unpaidSlipsCount: number;
+  unpaidSlipsBalance: number;
+  totalUnsettledSalary: number;
+  outstandingAdvance: number;
+  hasUnsettledSalary: boolean;
+  salaryStatus:
+    | 'UNSETTLED_AND_PARTIAL'
+    | 'UNSETTLED'
+    | 'PARTIAL_DUE'
+    | 'SETTLED'
+    | 'NO_PENDING';
+  unsettledWeeks: UnsettledWeekBucket[];
+  unpaidSlips: any[];
+  latestSlip: any | null;
+  historyRows: any[];
+  totalSlipsCount: number;
+}
+
+interface ConsolidatedSummary {
+  totalWorkersWithUnsettledSalary: number;
+  totalUnsettledWorkDays: number;
+  totalUnsettledPieceUnits: number;
+  totalUnsettledWorkEarnings: number;
+  totalUnpaidSlipsBalance: number;
+  totalPendingSalary: number;
   totalOutstandingAdvance: number;
-  maxRecoverableAdvance: number;
-  advanceRecovery: number;
-  netSalaryPayable: number;
-  salaryPaid: number;
-  remainingSalary: number;
-  remainingAdvanceBalance: number;
-  paymentStatus: string;
-  eligibleLogs: any[];
-  advancesInPeriod: any[];
-  conflictMessage: string | null;
 }
 
 type HistoryPreset = 'ALL' | 'THIS_WEEK' | 'THIS_MONTH' | 'CUSTOM';
+type SettleMode = 'ALL_WEEKS' | 'SINGLE_WEEK';
 
 const QUICK_DEDUCTION_PRESETS = [0, 200, 500, 1000];
-const SHEET_PAGE_SIZE = 10;
+const TABLE_PAGE_SIZE = 10;
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
 const formatPaymentMethod = (method?: string) => {
   if (!method) return 'Cash';
@@ -101,26 +147,45 @@ const getWorkerWageLabel = (wageType?: string) =>
 const getCategoryLabel = (workerType?: string) =>
   workerType === 'MALE' ? 'Male' : workerType === 'FEMALE' ? 'Female' : 'Other';
 
+const formatUnitsLabel = (units: number, wageType?: string) =>
+  `${formatNumber(units)} ${wageType === 'PUDI_COUNT' ? 'pudi' : units === 1 ? 'day' : 'days'}`;
+
 export default function SalariesPage() {
   const prefersReduced = useReducedMotion();
   const { t, tCategory, tWageType, tMethod } = useLanguage();
-  const [periods, setPeriods] = useState<PayrollPeriodOption[]>([]);
-  const [selectedPeriodIdx, setSelectedPeriodIdx] = useState(0);
-  const [sheetStartDate, setSheetStartDate] = useState('');
-  const [sheetEndDate, setSheetEndDate] = useState('');
-  const [sheetRows, setSheetRows] = useState<SheetRow[]>([]);
-  const [sheetPage, setSheetPage] = useState(1);
-  const [sheetPageDirection, setSheetPageDirection] = useState<'next' | 'prev'>('next');
+
+  const [rows, setRows] = useState<ConsolidatedWorkerRow[]>([]);
+  const [summary, setSummary] = useState<ConsolidatedSummary>({
+    totalWorkersWithUnsettledSalary: 0,
+    totalUnsettledWorkDays: 0,
+    totalUnsettledPieceUnits: 0,
+    totalUnsettledWorkEarnings: 0,
+    totalUnpaidSlipsBalance: 0,
+    totalPendingSalary: 0,
+    totalOutstandingAdvance: 0,
+  });
+  const [currentWeekPeriod, setCurrentWeekPeriod] = useState<{
+    weekStartDate: string;
+    weekEndDate: string;
+    periodLabel: string;
+  } | null>(null);
   const [salaries, setSalaries] = useState<any[]>([]);
   const [audit, setAudit] = useState<any>(null);
 
+  // Filters & Pagination
+  const [showAllWorkers, setShowAllWorkers] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'MALE' | 'FEMALE'>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageDirection, setPageDirection] = useState<'next' | 'prev'>('next');
+
   const [loading, setLoading] = useState(true);
-  const [sheetLoading, setSheetLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   // Tab & Admin Expandable Section
-  const [activeTab, setActiveTab] = useState<'pay' | 'history'>('pay');
+  const [activeTab, setActiveTab] = useState<'consolidated' | 'history'>('consolidated');
   const [showAdminSection, setShowAdminSection] = useState(false);
 
   // Payment History State
@@ -131,24 +196,26 @@ export default function SalariesPage() {
   const [historyEnd, setHistoryEnd] = useState('');
   const [historyItems, setHistoryItems] = useState<any[]>([]);
 
-  // Worker-wise Salary Details & Settlement Modal
+  // Worker Consolidated Details & Settlement Modal
+  const [selectedWorker, setSelectedWorker] = useState<ConsolidatedWorkerRow | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [workerDetail, setWorkerDetail] = useState<any>(null);
+  const [settleMode, setSettleMode] = useState<SettleMode>('ALL_WEEKS');
+  const [selectedWeekStart, setSelectedWeekStart] = useState('');
+  const [expandedWeekKey, setExpandedWeekKey] = useState<string | null>(null);
   const [entryStep, setEntryStep] = useState<'edit' | 'preview'>('edit');
   const [entryError, setEntryError] = useState('');
   const [entrySubmitting, setEntrySubmitting] = useState(false);
   const [paidManuallyEdited, setPaidManuallyEdited] = useState(false);
   const [entryForm, setEntryForm] = useState({
-    workerId: '',
-    weekStartDate: '',
-    weekEndDate: '',
-    weeklySalaryAmount: '',
+    salaryAmount: '',
     advanceDeduction: '0',
     salaryPaidAmount: '0',
     paymentMethod: 'CASH',
     notes: '',
   });
+
+  // Multi-week settlement completion summary
+  const [multiReceiptSlips, setMultiReceiptSlips] = useState<any[] | null>(null);
 
   // Pay Remaining Salary Modal (for PARTIAL/PENDING slips)
   const [payDueModal, setPayDueModal] = useState<any>(null);
@@ -160,18 +227,39 @@ export default function SalariesPage() {
   const [salaryReceipt, setSalaryReceipt] = useState<any>(null);
   const [advanceReceipt, setAdvanceReceipt] = useState<any>(null);
 
-  const fetchSheet = async (start: string, end: string) => {
-    if (!start || !end) return;
-    setSheetLoading(true);
+  const fetchConsolidatedData = async (isInitial = false) => {
+    if (isInitial) setLoading(true);
+    else setRefreshing(true);
+
     try {
-      const res = await api.get('/salaries/sheet', {
-        params: { weekStartDate: start, weekEndDate: end },
-      });
-      setSheetRows(res.data.data?.rows || []);
+      const [consRes, salRes] = await Promise.all([
+        api.get('/salaries/consolidated'),
+        api.get('/salaries'),
+      ]);
+
+      const payload = consRes.data.data;
+      if (payload) {
+        setRows(payload.rows || []);
+        setSummary(
+          payload.summary || {
+            totalWorkersWithUnsettledSalary: 0,
+            totalUnsettledWorkDays: 0,
+            totalUnsettledPieceUnits: 0,
+            totalUnsettledWorkEarnings: 0,
+            totalUnpaidSlipsBalance: 0,
+            totalPendingSalary: 0,
+            totalOutstandingAdvance: 0,
+          }
+        );
+        setCurrentWeekPeriod(payload.currentWeekPeriod || null);
+        setAudit(payload.audit || null);
+      }
+      setSalaries(salRes.data.data || []);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
-      setSheetLoading(false);
+      setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -198,52 +286,8 @@ export default function SalariesPage() {
     }
   };
 
-  const fetchInitialData = async (keepStart?: string, keepEnd?: string) => {
-    setLoading(true);
-    try {
-      const [periodRes, salRes] = await Promise.all([
-        api.get('/salaries/periods'),
-        api.get('/salaries'),
-      ]);
-
-      const cfg = periodRes.data.data;
-      setSalaries(salRes.data.data || []);
-
-      if (cfg) {
-        const list: PayrollPeriodOption[] = cfg.periods || [];
-        setPeriods(list);
-        setAudit(cfg.audit || null);
-
-        let targetIdx = list.findIndex((p) => p.isCurrentWeek);
-        if (targetIdx === -1) targetIdx = 0;
-
-        if (keepStart && keepEnd) {
-          const foundIdx = list.findIndex(
-            (p) => p.weekStartDate === keepStart && p.weekEndDate === keepEnd
-          );
-          if (foundIdx !== -1) targetIdx = foundIdx;
-        }
-
-        const chosen = list[targetIdx];
-        const start = keepStart || chosen?.weekStartDate || '';
-        const end = keepEnd || chosen?.weekEndDate || '';
-
-        setSelectedPeriodIdx(targetIdx);
-        setSheetStartDate(start);
-        setSheetEndDate(end);
-        if (start && end) {
-          await fetchSheet(start, end);
-        }
-      }
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchInitialData();
+    fetchConsolidatedData(true);
   }, []);
 
   useEffect(() => {
@@ -252,76 +296,125 @@ export default function SalariesPage() {
     }
   }, [activeTab, historyWorkerId, historyPreset]);
 
-  const handleSelectPeriodIndex = async (idx: number) => {
-    const p = periods[idx];
-    if (!p) return;
-    setSelectedPeriodIdx(idx);
-    setSheetPage(1);
-    setSheetStartDate(p.weekStartDate);
-    setSheetEndDate(p.weekEndDate);
-    await fetchSheet(p.weekStartDate, p.weekEndDate);
-  };
+  // Filtered consolidated table rows
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (!showAllWorkers && !r.hasUnsettledSalary) return false;
+      if (categoryFilter !== 'ALL' && r.workerType !== categoryFilter) return false;
+      if (q && !r.workerName.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rows, showAllWorkers, categoryFilter, searchQuery]);
 
-  // Open Worker-wise Salary Details Modal (daily work logs, salary history, advance balance, manual salary entry)
-  const openWorkerSalaryDetails = async (row: SheetRow, focusEntry = false) => {
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / TABLE_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedRows = filteredRows.slice(
+    (currentPage - 1) * TABLE_PAGE_SIZE,
+    currentPage * TABLE_PAGE_SIZE
+  );
+
+  // Open Worker Consolidated Salary Details Modal
+  const openWorkerDetails = (worker: ConsolidatedWorkerRow, focusEntry = false) => {
     setEntryError('');
     setEntryStep('edit');
     setPaidManuallyEdited(false);
+    setSelectedWorker(worker);
+
+    const weekCount = worker.unsettledWeeks.length;
+    const defaultMode: SettleMode = weekCount > 1 ? 'ALL_WEEKS' : 'SINGLE_WEEK';
+    const defaultWeek =
+      worker.unsettledWeeks[0] ||
+      (currentWeekPeriod
+        ? {
+            weekStartDate: currentWeekPeriod.weekStartDate,
+            weekEndDate: currentWeekPeriod.weekEndDate,
+            periodLabel: currentWeekPeriod.periodLabel,
+            earnedAmount: 0,
+          }
+        : null);
+
+    setSettleMode(defaultMode);
+    setSelectedWeekStart(defaultWeek?.weekStartDate || '');
+    setExpandedWeekKey(worker.unsettledWeeks[0]?.weekStartDate || null);
+
+    const initialGross =
+      defaultMode === 'ALL_WEEKS'
+        ? worker.unsettledWorkEarnings
+        : defaultWeek?.earnedAmount || 0;
+    const initialGrossStr = initialGross > 0 ? String(initialGross) : '';
+
+    setEntryForm({
+      salaryAmount: initialGrossStr,
+      advanceDeduction: '0',
+      salaryPaidAmount: initialGrossStr || '0',
+      paymentMethod: 'CASH',
+      notes: '',
+    });
+
     setDetailModalOpen(true);
-    setDetailLoading(true);
-    setWorkerDetail(null);
 
-    try {
-      const res = await api.get('/salaries/worker-detail', {
-        params: {
-          workerId: row.workerId,
-          weekStartDate: row.weekStartDate,
-          weekEndDate: row.weekEndDate,
-        },
-      });
-      const detail = res.data.data;
-      setWorkerDetail(detail);
-
-      const suggestedSalary =
-        Number(detail?.earningsSummary?.unsettledEarnings || 0) > 0
-          ? String(detail.earningsSummary.unsettledEarnings)
-          : '';
-      const initialPaid = suggestedSalary || '0';
-
-      setEntryForm({
-        workerId: row.workerId,
-        weekStartDate: row.weekStartDate,
-        weekEndDate: row.weekEndDate,
-        weeklySalaryAmount: suggestedSalary,
-        advanceDeduction: '0',
-        salaryPaidAmount: initialPaid,
-        paymentMethod: 'CASH',
-        notes: '',
-      });
-
-      if (focusEntry) {
-        setTimeout(() => {
-          document.getElementById('worker-salary-entry-box')?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'nearest',
-          });
-        }, 120);
-      }
-    } catch (err) {
-      setEntryError(getErrorMessage(err));
-    } finally {
-      setDetailLoading(false);
+    if (focusEntry) {
+      setTimeout(() => {
+        document.getElementById('consolidated-salary-entry-box')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
+        });
+      }, 150);
     }
   };
 
-  // Live Weekly Salary & Advance Deduction Calculations
-  const enteredSalary = Number(entryForm.weeklySalaryAmount);
-  const validEnteredSalary =
-    entryForm.weeklySalaryAmount !== '' && !Number.isNaN(enteredSalary) && enteredSalary > 0
-      ? enteredSalary
-      : 0;
-  const outstandingAdv = Number(workerDetail?.advanceSummary?.totalOutstandingAdvance || 0);
-  const maxDeductible = Math.min(validEnteredSalary, outstandingAdv);
+  // Switch between Settle All Unsettled Weeks vs Settle Week-by-Week
+  const handleSwitchSettleMode = (mode: SettleMode, targetWeekStart?: string) => {
+    if (!selectedWorker) return;
+    setSettleMode(mode);
+    setEntryStep('edit');
+    setEntryError('');
+    setPaidManuallyEdited(false);
+
+    if (mode === 'ALL_WEEKS') {
+      const total = selectedWorker.unsettledWorkEarnings;
+      setEntryForm((prev) => ({
+        ...prev,
+        salaryAmount: total > 0 ? String(total) : '',
+        advanceDeduction: '0',
+        salaryPaidAmount: total > 0 ? String(total) : '0',
+      }));
+      return;
+    }
+
+    const weekStart = targetWeekStart || selectedWeekStart || selectedWorker.unsettledWeeks[0]?.weekStartDate || '';
+    setSelectedWeekStart(weekStart);
+    const weekObj = selectedWorker.unsettledWeeks.find((w) => w.weekStartDate === weekStart);
+    const gross = weekObj?.earnedAmount || 0;
+    setEntryForm((prev) => ({
+      ...prev,
+      salaryAmount: gross > 0 ? String(gross) : '',
+      advanceDeduction: '0',
+      salaryPaidAmount: gross > 0 ? String(gross) : '0',
+    }));
+  };
+
+  // Active target week object (for single-week settlement mode)
+  const activeSingleWeek: UnsettledWeekBucket | null = useMemo(() => {
+    if (!selectedWorker) return null;
+    const found = selectedWorker.unsettledWeeks.find((w) => w.weekStartDate === selectedWeekStart);
+    return found || selectedWorker.unsettledWeeks[0] || null;
+  }, [selectedWorker, selectedWeekStart]);
+
+  const isMultiWeekMode =
+    !!selectedWorker && settleMode === 'ALL_WEEKS' && selectedWorker.unsettledWeeks.length > 1;
+
+  // Live Salary & Advance Calculations
+  const enteredSalary = Number(entryForm.salaryAmount);
+  const validEnteredSalary = isMultiWeekMode
+    ? round2(selectedWorker?.unsettledWorkEarnings || 0)
+    : entryForm.salaryAmount !== '' && !Number.isNaN(enteredSalary) && enteredSalary > 0
+    ? round2(enteredSalary)
+    : 0;
+
+  const outstandingAdv = round2(Number(selectedWorker?.outstandingAdvance || 0));
+  const maxDeductible = round2(Math.min(validEnteredSalary, outstandingAdv));
 
   const deductionNum = Number(entryForm.advanceDeduction);
   let deductionError: string | null = null;
@@ -332,21 +425,23 @@ export default function SalariesPage() {
   } else if (outstandingAdv === 0 && deductionNum > 0) {
     deductionError = 'Worker has ₹0 outstanding advance balance; deduction must be ₹0.';
   } else if (deductionNum > outstandingAdv) {
-    deductionError = `Deduction cannot exceed Total Outstanding Advance (${formatCurrency(outstandingAdv)}).`;
+    deductionError = `Deduction cannot exceed Outstanding Advance Balance (${formatCurrency(outstandingAdv)}).`;
   } else if (validEnteredSalary > 0 && deductionNum > validEnteredSalary) {
-    deductionError = `Deduction cannot exceed Weekly Salary Amount (${formatCurrency(validEnteredSalary)}).`;
+    deductionError = `Deduction cannot exceed Salary Amount (${formatCurrency(validEnteredSalary)}).`;
   }
 
-  const safeDeduction = deductionError ? 0 : deductionNum;
-  const netSalaryPayable = Math.max(0, validEnteredSalary - safeDeduction);
-  const remainingAdvanceBalance = Math.max(0, outstandingAdv - safeDeduction);
+  const safeDeduction = deductionError ? 0 : round2(deductionNum);
+  const netSalaryPayable = round2(Math.max(0, validEnteredSalary - safeDeduction));
+  const remainingAdvanceBalance = round2(Math.max(0, outstandingAdv - safeDeduction));
   const effectiveSalaryPaid = paidManuallyEdited
-    ? Number(entryForm.salaryPaidAmount) || 0
+    ? round2(Number(entryForm.salaryPaidAmount) || 0)
     : netSalaryPayable;
 
   let salaryAmountError: string | null = null;
-  if (entryForm.weeklySalaryAmount === '' || Number.isNaN(enteredSalary) || enteredSalary <= 0) {
-    salaryAmountError = 'Please enter Weekly Salary Amount greater than ₹0.';
+  if (validEnteredSalary <= 0) {
+    salaryAmountError = isMultiWeekMode
+      ? 'No unsettled work earnings available to settle.'
+      : 'Please enter Salary Amount greater than ₹0.';
   }
 
   let paidAmountError: string | null = null;
@@ -356,23 +451,49 @@ export default function SalariesPage() {
     paidAmountError = `Salary paid (${formatCurrency(effectiveSalaryPaid)}) cannot exceed Net Salary Payable (${formatCurrency(netSalaryPayable)}).`;
   }
 
+  // Per-week sequential allocation preview for multi-week settlement
+  const multiWeekPlan = useMemo(() => {
+    if (!isMultiWeekMode || !selectedWorker) return [];
+    let advLeft = safeDeduction;
+    let paidLeft = effectiveSalaryPaid;
+    return selectedWorker.unsettledWeeks.map((w) => {
+      const gross = round2(w.earnedAmount);
+      const dedHere = round2(Math.min(gross, advLeft));
+      advLeft = round2(Math.max(0, advLeft - dedHere));
+      const netHere = round2(Math.max(0, gross - dedHere));
+      const paidHere = round2(Math.min(netHere, paidLeft));
+      paidLeft = round2(Math.max(0, paidLeft - paidHere));
+      return {
+        weekStartDate: w.weekStartDate,
+        weekEndDate: w.weekEndDate,
+        periodLabel: w.periodLabel,
+        unitsCount: w.unitsCount,
+        workLogIds: w.workLogs.map((l) => l.id),
+        grossSalary: gross,
+        advanceRecovery: dedHere,
+        netSalary: netHere,
+        amountPaid: paidHere,
+        remainingSalary: round2(Math.max(0, netHere - paidHere)),
+      };
+    });
+  }, [isMultiWeekMode, selectedWorker, safeDeduction, effectiveSalaryPaid]);
+
   const handleSalaryAmountChange = (val: string) => {
     const sal = Math.max(0, Number(val) || 0);
     const ded = Math.max(0, Number(entryForm.advanceDeduction) || 0);
-    const nextNet = Math.max(0, sal - (ded <= sal && ded <= outstandingAdv ? ded : 0));
+    const nextNet = round2(Math.max(0, sal - (ded <= sal && ded <= outstandingAdv ? ded : 0)));
     setEntryError('');
     setEntryForm((prev) => ({
       ...prev,
-      weeklySalaryAmount: val,
+      salaryAmount: val,
       ...(paidManuallyEdited ? {} : { salaryPaidAmount: String(nextNet) }),
     }));
   };
 
   const handleDeductionChange = (val: string) => {
     const ded = Math.max(0, Number(val) || 0);
-    const nextNet = Math.max(
-      0,
-      validEnteredSalary - (ded <= validEnteredSalary && ded <= outstandingAdv ? ded : 0)
+    const nextNet = round2(
+      Math.max(0, validEnteredSalary - (ded <= validEnteredSalary && ded <= outstandingAdv ? ded : 0))
     );
     setEntryError('');
     setEntryForm((prev) => ({
@@ -384,12 +505,6 @@ export default function SalariesPage() {
 
   const handleProceedToPreview = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!workerDetail?.settlementState?.canPayNewSalary) {
-      setEntryError(
-        workerDetail?.settlementState?.blockingReason || 'This salary period cannot be settled.'
-      );
-      return;
-    }
     if (salaryAmountError) {
       setEntryError(salaryAmountError);
       return;
@@ -407,43 +522,72 @@ export default function SalariesPage() {
   };
 
   const handleConfirmAndPaySalary = async () => {
-    if (
-      !workerDetail?.settlementState?.canPayNewSalary ||
-      salaryAmountError ||
-      deductionError ||
-      paidAmountError
-    ) {
-      return;
-    }
+    if (!selectedWorker || salaryAmountError || deductionError || paidAmountError) return;
 
     setEntrySubmitting(true);
     setEntryError('');
     setError('');
-    try {
-      const res = await api.post('/salaries/generate', {
-        workerId: entryForm.workerId,
-        weekStartDate: entryForm.weekStartDate,
-        weekEndDate: entryForm.weekEndDate,
-        grossSalary: validEnteredSalary,
-        advanceRecovery: safeDeduction,
-        amountPaid: effectiveSalaryPaid,
-        paymentMethod: entryForm.paymentMethod,
-        notes: entryForm.notes,
-        workLogIds: workerDetail?.eligibleWorkLogIds || [],
-      });
 
-      const createdSlip = res.data.data;
-      setDetailModalOpen(false);
-      setSalaryReceipt(createdSlip);
-      setSuccess(
-        `Salary recorded for ${createdSlip.workerName}: Weekly Salary ${formatCurrency(createdSlip.grossSalary)}, Advance Deducted ${formatCurrency(createdSlip.advanceDeduction)}, Paid ${formatCurrency(createdSlip.amountPaid)}.`
-      );
-      await fetchInitialData(entryForm.weekStartDate, entryForm.weekEndDate);
+    try {
+      if (isMultiWeekMode) {
+        const createdSlips: any[] = [];
+        for (const item of multiWeekPlan) {
+          const res = await api.post('/salaries/generate', {
+            workerId: selectedWorker.workerId,
+            weekStartDate: item.weekStartDate,
+            weekEndDate: item.weekEndDate,
+            grossSalary: item.grossSalary,
+            advanceRecovery: item.advanceRecovery,
+            amountPaid: item.amountPaid,
+            paymentMethod: entryForm.paymentMethod,
+            notes: entryForm.notes
+              ? `${entryForm.notes} (Consolidated settlement)`
+              : `Consolidated settlement (${item.periodLabel})`,
+            workLogIds: item.workLogIds,
+          });
+          createdSlips.push(res.data.data);
+        }
+
+        setDetailModalOpen(false);
+        setMultiReceiptSlips(createdSlips);
+        const totalPaidNow = createdSlips.reduce((s, x) => s + (Number(x.amountPaid) || 0), 0);
+        const totalDeducted = createdSlips.reduce((s, x) => s + (Number(x.advanceDeduction) || 0), 0);
+        setSuccess(
+          `Settled ${createdSlips.length} original weekly statements for ${selectedWorker.workerName}: Gross ${formatCurrency(validEnteredSalary)}, Advance Deducted ${formatCurrency(totalDeducted)}, Paid ${formatCurrency(totalPaidNow)}.`
+        );
+      } else {
+        const startDate = activeSingleWeek?.weekStartDate || currentWeekPeriod?.weekStartDate || '';
+        const endDate = activeSingleWeek?.weekEndDate || currentWeekPeriod?.weekEndDate || '';
+        const logIds = activeSingleWeek ? activeSingleWeek.workLogs.map((l) => l.id) : [];
+
+        const res = await api.post('/salaries/generate', {
+          workerId: selectedWorker.workerId,
+          weekStartDate: startDate,
+          weekEndDate: endDate,
+          grossSalary: validEnteredSalary,
+          advanceRecovery: safeDeduction,
+          amountPaid: effectiveSalaryPaid,
+          paymentMethod: entryForm.paymentMethod,
+          notes: entryForm.notes,
+          workLogIds: logIds,
+        });
+
+        const createdSlip = res.data.data;
+        setDetailModalOpen(false);
+        setSalaryReceipt(createdSlip);
+        setSuccess(
+          `Salary recorded for ${createdSlip.workerName}: Salary ${formatCurrency(createdSlip.grossSalary)}, Advance Deducted ${formatCurrency(createdSlip.advanceDeduction)}, Paid ${formatCurrency(createdSlip.amountPaid)}.`
+        );
+      }
+
+      await fetchConsolidatedData(false);
       if (activeTab === 'history') {
         await fetchPaymentHistory();
       }
     } catch (err) {
       setEntryError(getErrorMessage(err));
+      // Refresh in case earlier weeks in a multi-week batch succeeded before an error
+      await fetchConsolidatedData(false);
     } finally {
       setEntrySubmitting(false);
     }
@@ -461,8 +605,9 @@ export default function SalariesPage() {
       });
       setPayDueModal(null);
       setPayDueAmount('');
+      setDetailModalOpen(false);
       setSuccess(`Salary balance paid to ${payDueModal.workerName}.`);
-      await fetchInitialData(sheetStartDate, sheetEndDate);
+      await fetchConsolidatedData(false);
       if (res.data.data?.id) {
         await openReceiptById(res.data.data.id);
       }
@@ -490,39 +635,6 @@ export default function SalariesPage() {
     fetchPaymentHistory(workerId, 'ALL', '', '');
   };
 
-  const handleOpenWeeklySheet = async () => {
-    setError('');
-    setActiveTab('pay');
-    if (sheetStartDate && sheetEndDate) {
-      await fetchSheet(sheetStartDate, sheetEndDate);
-    } else {
-      await fetchInitialData();
-    }
-    document.getElementById('weekly-salary-sheet-section')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  };
-
-  const handleOpenPaymentHistory = async () => {
-    setError('');
-    setActiveTab('history');
-    await fetchPaymentHistory(historyWorkerId, historyPreset, historyStart, historyEnd);
-  };
-
-  const readyWorkersCount = sheetRows.filter((r) => r.rowState === 'READY').length;
-  const weekPaidTotal = sheetRows.reduce((s, r) => s + (Number(r.salaryPaid) || 0), 0);
-  const totalOutstandingAcrossWorkers = sheetRows.reduce(
-    (s, r) => s + (Number(r.remainingAdvanceBalance) || 0),
-    0
-  );
-  const sheetTotalPages = Math.max(1, Math.ceil(sheetRows.length / SHEET_PAGE_SIZE));
-  const currentSheetPage = Math.min(sheetPage, sheetTotalPages);
-  const paginatedSheetRows = sheetRows.slice(
-    (currentSheetPage - 1) * SHEET_PAGE_SIZE,
-    currentSheetPage * SHEET_PAGE_SIZE
-  );
-
   const sectionAnim = (delay = 0) =>
     prefersReduced
       ? {}
@@ -533,32 +645,40 @@ export default function SalariesPage() {
         };
 
   return (
-    <AppLayout pageTitle={t('salaries.pageTitle')}>
+    <AppLayout pageTitle={t('salaries.consolidatedTitle')}>
       <motion.div {...sectionAnim(0)}>
         <PageHeader
-          title={t('salaries.title')}
-          description={t('salaries.description')}
+          title={t('salaries.consolidatedTitle')}
+          description={t('salaries.consolidatedDesc')}
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 type="button"
-                variant={activeTab === 'pay' ? 'primary' : 'secondary'}
-                loading={sheetLoading && activeTab === 'pay'}
-                onClick={handleOpenWeeklySheet}
+                variant={activeTab === 'consolidated' ? 'primary' : 'secondary'}
+                loading={refreshing && activeTab === 'consolidated'}
+                onClick={async () => {
+                  setError('');
+                  setActiveTab('consolidated');
+                  await fetchConsolidatedData(false);
+                }}
                 className={
-                  activeTab === 'pay'
+                  activeTab === 'consolidated'
                     ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/40 shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5'
                     : 'border-[#DFDCD0] hover:border-[#176B45]/40'
                 }
               >
                 <Wallet className="w-4 h-4" />
-                {t('salaries.title')}
+                {t('salaries.consolidatedTitle')}
               </Button>
               <Button
                 type="button"
                 variant={activeTab === 'history' ? 'primary' : 'secondary'}
                 loading={historyLoading && activeTab === 'history'}
-                onClick={handleOpenPaymentHistory}
+                onClick={async () => {
+                  setError('');
+                  setActiveTab('history');
+                  await fetchPaymentHistory(historyWorkerId, historyPreset, historyStart, historyEnd);
+                }}
                 className={
                   activeTab === 'history'
                     ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/40 shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5'
@@ -576,120 +696,141 @@ export default function SalariesPage() {
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />}
 
-      {/* Colored Animated Summary Cards */}
+      {/* Compact Consolidated Summary Cards */}
       <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard
-          title={t('salaries.amountPaid')}
-          value={formatCurrency(weekPaidTotal)}
-          numericValue={weekPaidTotal}
-          formatter={formatCurrency}
-          subtitle={sheetStartDate && sheetEndDate ? `${formatDate(sheetStartDate)} – ${formatDate(sheetEndDate)}` : t('common.thisWeek')}
-          icon={Wallet}
-          accent="gold"
-          variant="emerald"
-          showSparkline
-        />
-        <StatCard
-          title={t('salaries.totalOutstandingAdvance')}
-          value={formatCurrency(totalOutstandingAcrossWorkers)}
-          numericValue={totalOutstandingAcrossWorkers}
-          formatter={formatCurrency}
-          subtitle={t('advances.totalAcrossAllWorkers')}
-          icon={HandCoins}
-          accent="gold"
-          variant="gold"
-          showSparkline
-        />
-        <StatCard
-          title={t('dashboard.pendingSalaries')}
-          value={readyWorkersCount}
-          numericValue={readyWorkersCount}
+          title={t('salaries.workersWithUnsettled')}
+          value={summary.totalWorkersWithUnsettledSalary}
+          numericValue={summary.totalWorkersWithUnsettledSalary}
           formatter={(v) => formatNumber(Math.round(v))}
-          subtitle={t('salaries.enterSalary')}
+          subtitle={`${t('salaries.totalOutstandingAdvance')}: ${formatCurrency(summary.totalOutstandingAdvance)}`}
           icon={Users}
           accent="green"
           variant="deep-emerald"
           showSparkline
         />
+        <StatCard
+          title={t('salaries.totalUnsettledDays')}
+          value={`${formatNumber(summary.totalUnsettledWorkDays)} days`}
+          numericValue={summary.totalUnsettledWorkDays}
+          formatter={(v) => `${formatNumber(round2(v))} days`}
+          subtitle={
+            summary.totalUnsettledPieceUnits > 0
+              ? `+ ${formatNumber(summary.totalUnsettledPieceUnits)} pudi (piece rate)`
+              : 'Across all unsettled weeks'
+          }
+          icon={CalendarDays}
+          accent="gold"
+          variant="gold"
+          showSparkline
+        />
+        <StatCard
+          title={t('salaries.totalPendingSalary')}
+          value={formatCurrency(summary.totalPendingSalary)}
+          numericValue={summary.totalPendingSalary}
+          formatter={formatCurrency}
+          subtitle={
+            summary.totalUnpaidSlipsBalance > 0
+              ? `Work: ${formatCurrency(summary.totalUnsettledWorkEarnings)} + Slip Due: ${formatCurrency(summary.totalUnpaidSlipsBalance)}`
+              : 'Unsettled earnings across all weeks'
+          }
+          icon={Wallet}
+          accent="gold"
+          variant="emerald"
+          showSparkline
+        />
       </motion.div>
 
-      {/* TAB 1: WORKER SALARY LIST */}
-      {activeTab === 'pay' && (
-        <div id="weekly-salary-sheet-section" className="scroll-mt-4 space-y-6">
-          {/* Weekly Date Selector */}
+      {/* TAB 1: CONSOLIDATED UNSETTLED WORKER SALARY TABLE */}
+      {activeTab === 'consolidated' && (
+        <div className="space-y-6">
+          {/* Compact Search & Filter Bar (NO week navigation / NO week dropdown) */}
           <motion.div {...sectionAnim(0.1)}>
-            <Card className="p-4 sm:p-5 border-[#DFDCD0] shadow-[0_10px_28px_-12px_rgba(11,43,32,0.12)]">
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#176B45] to-[#0B2B20] text-[#F6E6C6] flex items-center justify-center shadow-sm shrink-0">
-                    <CalendarRange className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-[#6A7870] font-semibold">
-                      {t('salaries.salaryWeek')}
-                    </p>
-                    <p className="text-sm sm:text-base font-bold text-[#0B2B20] mt-0.5">
-                      {sheetStartDate && sheetEndDate
-                        ? `${formatDate(sheetStartDate)} – ${formatDate(sheetEndDate)}`
-                        : t('common.loading')}
-                      {periods[selectedPeriodIdx]?.isCurrentWeek && (
-                        <span className="ml-2 inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-[#F6E6C6] border border-[#C5A46D]/45">
-                          {t('workerPortal.currentWeek')}
-                        </span>
-                      )}
-                    </p>
-                  </div>
+            <Card className="p-4 border-[#DFDCD0] shadow-[0_10px_28px_-12px_rgba(11,43,32,0.12)]">
+              <div className="flex flex-col md:flex-row md:items-center gap-3 justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllWorkers(false);
+                      setPage(1);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                      !showAllWorkers
+                        ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-[#F6E6C6] border-[#C5A46D]/45 shadow-sm'
+                        : 'bg-[#FAF9F5] text-[#5C6B62] border-[#DFDCD0] hover:text-[#0B2B20]'
+                    }`}
+                  >
+                    {t('salaries.unsettledOnly')} ({summary.totalWorkersWithUnsettledSalary})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAllWorkers(true);
+                      setPage(1);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                      showAllWorkers
+                        ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-[#F6E6C6] border-[#C5A46D]/45 shadow-sm'
+                        : 'bg-[#FAF9F5] text-[#5C6B62] border-[#DFDCD0] hover:text-[#0B2B20]'
+                    }`}
+                  >
+                    {t('salaries.allWorkers')} ({rows.length})
+                  </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={selectedPeriodIdx >= periods.length - 1}
-                    onClick={() => handleSelectPeriodIndex(selectedPeriodIdx + 1)}
-                    title={t('common.previous')}
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    {t('common.previous')}
-                  </Button>
-
+                <div className="flex flex-wrap items-center gap-2.5 flex-1 md:justify-end">
+                  <div className="relative flex-1 min-w-[200px] max-w-xs">
+                    <Search className="w-4 h-4 text-[#6A7870] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setPage(1);
+                      }}
+                      placeholder={t('salaries.searchWorkersPlaceholder')}
+                      className="w-full pl-9 pr-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-[#FAF9F5] text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15"
+                    />
+                  </div>
                   <select
-                    aria-label={t('salaries.salaryWeek')}
-                    value={selectedPeriodIdx}
-                    onChange={(e) => handleSelectPeriodIndex(Number(e.target.value))}
-                    className="px-3.5 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-semibold focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 cursor-pointer"
+                    aria-label={t('salaries.category')}
+                    value={categoryFilter}
+                    onChange={(e) => {
+                      setCategoryFilter(e.target.value as 'ALL' | 'MALE' | 'FEMALE');
+                      setPage(1);
+                    }}
+                    className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-medium focus:outline-none focus:bg-white focus:border-[#176B45]"
                   >
-                    {periods.map((p, idx) => (
-                      <option key={p.weekStartDate} value={idx}>
-                        {formatDate(p.weekStartDate)} – {formatDate(p.weekEndDate)}
-                      </option>
-                    ))}
+                    <option value="ALL">{t('salaries.allCategories')}</option>
+                    <option value="MALE">{tCategory('MALE')}</option>
+                    <option value="FEMALE">{tCategory('FEMALE')}</option>
                   </select>
-
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={selectedPeriodIdx <= 0}
-                    onClick={() => handleSelectPeriodIndex(selectedPeriodIdx - 1)}
-                    title={t('common.next')}
-                  >
-                    {t('common.next')}
-                    <ChevronRight className="w-4 h-4" />
-                  </Button>
                 </div>
               </div>
             </Card>
           </motion.div>
 
-          {/* Luxury Active Workers Salary Sheet */}
-          <motion.div {...sectionAnim(0.15)}>
+          {/* Consolidated Worker Salary Table */}
+          <motion.div {...sectionAnim(0.14)}>
             <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] bg-white shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
-              {loading || sheetLoading ? (
+              {loading ? (
                 <LoadingState message={t('salaries.loadingSalaries')} />
-              ) : sheetRows.length === 0 ? (
+              ) : filteredRows.length === 0 ? (
                 <EmptyState
-                  title={t('workers.noWorkers')}
-                  description={t('workers.noWorkersDesc')}
+                  title={showAllWorkers ? t('workers.noWorkers') : t('salaries.noUnsettledTitle')}
+                  description={
+                    showAllWorkers
+                      ? t('workers.noWorkersDesc')
+                      : t('salaries.noUnsettledDesc')
+                  }
+                  action={
+                    !showAllWorkers && rows.length > 0 ? (
+                      <Button variant="secondary" size="sm" onClick={() => setShowAllWorkers(true)}>
+                        {t('salaries.allWorkers')} ({rows.length})
+                      </Button>
+                    ) : undefined
+                  }
                 />
               ) : (
                 <>
@@ -697,36 +838,33 @@ export default function SalariesPage() {
                     <table className="w-full text-sm border-collapse">
                       <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                         <tr>
-                          <th className="text-left px-6 py-4 font-semibold">{t('salaries.workerName')}</th>
+                          <th className="text-left px-5 py-4 font-semibold">{t('salaries.workerName')}</th>
                           <th className="text-left px-4 py-4 font-semibold">{t('salaries.category')}</th>
+                          <th className="text-right px-4 py-4 font-semibold">{t('salaries.unsettledWorkCol')}</th>
+                          <th className="text-right px-4 py-4 font-semibold">{t('salaries.totalUnsettledSalaryCol')}</th>
                           <th className="text-right px-4 py-4 font-semibold">{t('salaries.advanceBalance')}</th>
                           <th className="text-center px-4 py-4 font-semibold">{t('salaries.salaryStatus')}</th>
-                          <th className="text-right px-6 py-4 font-semibold">{t('common.actions')}</th>
+                          <th className="text-right px-5 py-4 font-semibold">{t('common.actions')}</th>
                         </tr>
                       </thead>
                       <tbody
-                        key={`salary-sheet-page-${currentSheetPage}`}
+                        key={`consolidated-page-${currentPage}-${showAllWorkers}-${categoryFilter}`}
                         className={`divide-y divide-[#EAECE6] bg-white ${
-                          sheetPageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
+                          pageDirection === 'next' ? 'jv-page-next' : 'jv-page-prev'
                         }`}
                       >
-                        {paginatedSheetRows.map((row, rowIdx) => {
-                          const advBal = Number(row.remainingAdvanceBalance) || 0;
+                        {paginatedRows.map((row, rowIdx) => {
                           const isMale = row.workerType === 'MALE';
-                          const latestSlip =
-                            row.settledSalary ||
-                            (row.priorSlipsInWeek && row.priorSlipsInWeek.length > 0
-                              ? row.priorSlipsInWeek[row.priorSlipsInWeek.length - 1]
-                              : null);
+                          const firstUnpaidSlip = row.unpaidSlips[0] || null;
 
                           return (
                             <tr
                               key={row.workerId}
-                              onClick={() => openWorkerSalaryDetails(row, false)}
+                              onClick={() => openWorkerDetails(row, false)}
                               style={{ '--row-delay': `${rowIdx * 24}ms` } as React.CSSProperties}
                               className="jv-stagger-row bg-white even:bg-[#F7F5EE]/55 hover:bg-[#E8EFE9]/60 hover:shadow-[inset_3px_0_0_0_#C5A46D,0_2px_10px_rgba(11,43,32,0.05)] cursor-pointer transition-all duration-200 group"
                             >
-                              <td className="px-6 py-4">
+                              <td className="px-5 py-4">
                                 <div className="flex items-center gap-3">
                                   <div
                                     className={`w-9 h-9 rounded-full font-bold text-xs flex items-center justify-center shrink-0 shadow-sm ${
@@ -741,20 +879,23 @@ export default function SalariesPage() {
                                     <p className="font-bold text-[#0B2B20] group-hover:text-[#176B45] text-base transition-colors">
                                       {row.workerName}
                                     </p>
-                                    {row.rowState === 'READY' && row.grossEarnedSalary > 0 && (
-                                      <span className="text-xs font-semibold text-[#176B45] block mt-0.5">
-                                        Unsettled work: {formatCurrency(row.grossEarnedSalary)} (
-                                        {formatNumber(row.totalWork)}{' '}
-                                        {row.wageCalculationType === 'PUDI_COUNT' ? 'pudi' : 'days'})
+                                    {row.unsettledWeeksCount > 0 ? (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#176B45] mt-0.5">
+                                        <Layers className="w-3 h-3" />
+                                        {row.unsettledWeeksCount} {t('salaries.weeksCount')}
                                       </span>
-                                    )}
+                                    ) : row.unpaidSlipsCount > 0 ? (
+                                      <span className="text-[11px] font-semibold text-amber-800 mt-0.5 block">
+                                        {row.unpaidSlipsCount} partial slip(s)
+                                      </span>
+                                    ) : null}
                                   </div>
                                 </div>
                               </td>
 
                               <td className="px-4 py-4">
                                 <div className="flex flex-col items-start gap-1">
-                                  <Badge variant={row.workerType === 'MALE' ? 'green' : 'gold'}>
+                                  <Badge variant={isMale ? 'green' : 'gold'}>
                                     {tCategory(row.workerType)}
                                   </Badge>
                                   <span className="text-xs text-[#6A7870]">
@@ -764,53 +905,71 @@ export default function SalariesPage() {
                               </td>
 
                               <td className="px-4 py-4 text-right tabular-nums">
-                                {advBal > 0 ? (
+                                {row.unsettledLogsCount > 0 ? (
+                                  <>
+                                    <span className="font-bold text-[#0B2B20] text-sm">
+                                      {formatUnitsLabel(row.unsettledWorkUnits, row.wageCalculationType)}
+                                    </span>
+                                    <span className="block text-[11px] text-[#6A7870] mt-0.5">
+                                      {row.unsettledLogsCount} log(s)
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-[#6A7870] text-xs">—</span>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-4 text-right tabular-nums">
+                                <span
+                                  className={`font-extrabold text-base ${
+                                    row.totalUnsettledSalary > 0 ? 'text-[#176B45]' : 'text-[#6A7870]'
+                                  }`}
+                                >
+                                  {formatCurrency(row.totalUnsettledSalary)}
+                                </span>
+                                {row.unsettledWorkEarnings > 0 && row.unpaidSlipsBalance > 0 && (
+                                  <span className="block text-[10.5px] text-[#6A7870] mt-0.5">
+                                    Work {formatCurrency(row.unsettledWorkEarnings)} + Due{' '}
+                                    {formatCurrency(row.unpaidSlipsBalance)}
+                                  </span>
+                                )}
+                              </td>
+
+                              <td className="px-4 py-4 text-right tabular-nums">
+                                {row.outstandingAdvance > 0 ? (
                                   <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-red-50/90 text-red-700 border border-red-200/80">
-                                    {formatCurrency(advBal)}
+                                    {formatCurrency(row.outstandingAdvance)}
                                   </span>
                                 ) : (
-                                  <span className="font-semibold text-[#6A7870]">{formatCurrency(0)}</span>
+                                  <span className="font-semibold text-[#6A7870]">
+                                    {formatCurrency(0)}
+                                  </span>
                                 )}
-                                <span className="block text-[11px] text-[#6A7870] mt-1">
-                                  Advance Balance
-                                </span>
                               </td>
 
                               <td className="px-4 py-4 text-center">
-                                {row.rowState === 'SETTLED' ? (
-                                  <div className="inline-flex flex-col items-center gap-1">
-                                    <PaymentStatusBadge status={row.paymentStatus} />
-                                    <span className="text-xs font-semibold text-[#0B2B20] tabular-nums">
-                                      Paid {formatCurrency(row.salaryPaid)}
-                                      {row.remainingSalary > 0 && ` (Due ${formatCurrency(row.remainingSalary)})`}
-                                    </span>
-                                  </div>
-                                ) : row.rowState === 'ALL_LOGS_SETTLED' ? (
-                                  <Badge variant="green">Work Logs Settled</Badge>
+                                {row.salaryStatus === 'UNSETTLED_AND_PARTIAL' ? (
+                                  <Badge variant="warning">{t('salaries.unsettledAndPartial')}</Badge>
+                                ) : row.salaryStatus === 'UNSETTLED' ? (
+                                  <Badge variant="gold">{t('salaries.unsettledWork')}</Badge>
+                                ) : row.salaryStatus === 'PARTIAL_DUE' ? (
+                                  <Badge variant="warning">{t('salaries.partialDue')}</Badge>
+                                ) : row.salaryStatus === 'SETTLED' ? (
+                                  <Badge variant="green">{t('salaries.allSettled')}</Badge>
                                 ) : (
-                                  <div className="inline-flex flex-col items-center gap-1">
-                                    <Badge variant={row.grossEarnedSalary > 0 ? 'gold' : 'neutral'}>
-                                      {row.grossEarnedSalary > 0 ? 'Unsettled Work' : 'Pending'}
-                                    </Badge>
-                                    {latestSlip && (
-                                      <span className="text-[11px] text-[#6A7870]">
-                                        Earlier slip: {latestSlip.salaryNumber} (
-                                        {formatCurrency(latestSlip.amountPaid)})
-                                      </span>
-                                    )}
-                                  </div>
+                                  <Badge variant="neutral">{t('salaries.noWorkLogged')}</Badge>
                                 )}
                               </td>
 
                               <td
-                                className="px-6 py-4 text-right"
+                                className="px-5 py-4 text-right"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                   <Button
                                     size="sm"
                                     variant="secondary"
-                                    onClick={() => openWorkerSalaryDetails(row, false)}
+                                    onClick={() => openWorkerDetails(row, false)}
                                     className="hover:border-[#176B45]/35"
                                   >
                                     <Eye className="w-3.5 h-3.5 text-[#176B45]" />
@@ -826,37 +985,35 @@ export default function SalariesPage() {
                                     {t('advances.ledger')}
                                   </Button>
 
-                                  {row.rowState === 'READY' && (
-                                    <Button
-                                      size="sm"
-                                      onClick={() => openWorkerSalaryDetails(row, true)}
-                                      className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/40 shadow-sm hover:shadow-md hover:-translate-y-0.5"
-                                    >
-                                      <Wallet className="w-3.5 h-3.5 text-[#F6E6C6]" />
-                                      {t('salaries.enterSalary')}
-                                    </Button>
-                                  )}
+                                  <Button
+                                    size="sm"
+                                    onClick={() => openWorkerDetails(row, true)}
+                                    className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/40 shadow-sm hover:shadow-md hover:-translate-y-0.5"
+                                  >
+                                    <Wallet className="w-3.5 h-3.5 text-[#F6E6C6]" />
+                                    {t('salaries.enterSalary')}
+                                  </Button>
 
-                                  {latestSlip && Number(latestSlip.remainingSalary) > 0 && (
+                                  {firstUnpaidSlip && (
                                     <Button
                                       size="sm"
                                       variant="gold"
                                       onClick={() => {
-                                        setPayDueModal(latestSlip);
-                                        setPayDueAmount(String(latestSlip.remainingSalary));
-                                        setPayDueMethod(latestSlip.paymentMethod || 'CASH');
+                                        setPayDueModal(firstUnpaidSlip);
+                                        setPayDueAmount(String(firstUnpaidSlip.remainingSalary));
+                                        setPayDueMethod(firstUnpaidSlip.paymentMethod || 'CASH');
                                       }}
                                       className="hover:-translate-y-0.5"
                                     >
-                                      {t('salaries.paySalary')}
+                                      {t('salaries.payBalance')}
                                     </Button>
                                   )}
 
-                                  {latestSlip && (
+                                  {row.latestSlip && (
                                     <Button
                                       variant="outline"
                                       size="sm"
-                                      onClick={() => openReceiptById(latestSlip)}
+                                      onClick={() => openReceiptById(row.latestSlip)}
                                     >
                                       <Printer className="w-3.5 h-3.5" />
                                       {t('salaries.viewReceipt')}
@@ -871,13 +1028,13 @@ export default function SalariesPage() {
                     </table>
                   </div>
                   <TablePagination
-                    currentPage={currentSheetPage}
-                    totalItems={sheetRows.length}
-                    pageSize={SHEET_PAGE_SIZE}
+                    currentPage={currentPage}
+                    totalItems={filteredRows.length}
+                    pageSize={TABLE_PAGE_SIZE}
                     itemLabel="workers"
                     onPageChange={(nextPage, direction) => {
-                      setSheetPageDirection(direction);
-                      setSheetPage(nextPage);
+                      setPageDirection(direction);
+                      setPage(nextPage);
                     }}
                   />
                 </>
@@ -960,7 +1117,10 @@ export default function SalariesPage() {
                       </thead>
                       <tbody className="divide-y divide-[#EAECE6] bg-white">
                         {salaries.map((s) => (
-                          <tr key={s.id} className={s.hasOverlapFlag ? 'bg-amber-50/50' : 'even:bg-[#F7F5EE]/50'}>
+                          <tr
+                            key={s.id}
+                            className={s.hasOverlapFlag ? 'bg-amber-50/50' : 'even:bg-[#F7F5EE]/50'}
+                          >
                             <td className="px-3.5 py-2.5 font-mono font-bold text-[#176B45]">
                               {s.salaryNumber}
                               {s.workLogs?.length > 0 && (
@@ -981,7 +1141,9 @@ export default function SalariesPage() {
                                 {formatDate(s.weekStartDate)} – {formatDate(s.weekEndDate)}
                               </span>
                             </td>
-                            <td className="px-3.5 py-2.5 text-right tabular-nums">{formatCurrency(s.grossSalary)}</td>
+                            <td className="px-3.5 py-2.5 text-right tabular-nums">
+                              {formatCurrency(s.grossSalary)}
+                            </td>
                             <td className="px-3.5 py-2.5 text-right text-[#8E6C32] tabular-nums">
                               -{formatCurrency(s.advanceDeduction)}
                             </td>
@@ -1015,7 +1177,7 @@ export default function SalariesPage() {
         </div>
       )}
 
-      {/* TAB 2: SIMPLE PAYMENT HISTORY VIEW */}
+      {/* TAB 2: PAYMENT HISTORY VIEW */}
       {activeTab === 'history' && (
         <motion.div {...sectionAnim(0.1)}>
           <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
@@ -1062,7 +1224,7 @@ export default function SalariesPage() {
                     onChange={(e) => setHistoryWorkerId(e.target.value)}
                     options={[
                       { value: '', label: 'All Workers' },
-                      ...sheetRows.map((r) => ({
+                      ...rows.map((r) => ({
                         value: r.workerId,
                         label: `${r.workerName} (${getCategoryLabel(r.workerType)})`,
                       })),
@@ -1169,248 +1331,362 @@ export default function SalariesPage() {
         </motion.div>
       )}
 
-      {/* WORKER-WISE SALARY DETAILS, DAILY WORK BREAKDOWN & WEEKLY SALARY ENTRY 3D MODAL */}
+      {/* CONSOLIDATED WORKER SALARY DETAILS & SETTLEMENT MODAL */}
       <Modal
         isOpen={detailModalOpen}
-        onClose={() => setDetailModalOpen(false)}
+        onClose={() => {
+          if (!entrySubmitting) setDetailModalOpen(false);
+        }}
         title={
-          workerDetail?.worker
-            ? `${workerDetail.worker.name} — Weekly Salary Details`
+          selectedWorker
+            ? `${selectedWorker.workerName} — Consolidated Salary Details`
             : 'Worker Salary Details'
         }
         subtitle={
-          workerDetail
-            ? `${getCategoryLabel(workerDetail.worker.workerType)} • ${getWorkerWageLabel(
-                workerDetail.worker.wageCalculationType
-              )} • Week: ${workerDetail.period.periodLabel}`
-            : 'Loading daily work records, salary history, and advance ledger...'
+          selectedWorker
+            ? `${getCategoryLabel(selectedWorker.workerType)} • ${getWorkerWageLabel(
+                selectedWorker.wageCalculationType
+              )} • ${selectedWorker.unsettledWeeksCount} unsettled week(s)`
+            : ''
         }
         size="xl"
         headerIcon={<Wallet className="w-5 h-5" />}
       >
-        {detailLoading || !workerDetail ? (
-          <LoadingState message="Loading worker daily work logs, previous salary & advance history..." />
-        ) : (
+        {selectedWorker && (
           <div className="space-y-6">
             {entryError && (
               <AlertBanner type="error" message={entryError} onDismiss={() => setEntryError('')} />
             )}
 
-            {/* 1. COLORED WORKER PROFILE & WEEKLY SUMMARY CARDS */}
-            <motion.div
-              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.24 }}
-              className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs"
-            >
+            {/* 1. WORKER CONSOLIDATED SUMMARY CARDS */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3.5 rounded-xl bg-[#FAF9F5] border border-[#DFDCD0] shadow-sm">
                 <span className="text-[10px] uppercase tracking-wider text-[#6A7870] font-semibold block">
-                  Worker &amp; Category
+                  Worker &amp; Rate
                 </span>
                 <strong className="text-sm text-[#0B2B20] block mt-1">
-                  {workerDetail.worker.name}
+                  {selectedWorker.workerName}
                 </strong>
                 <span className="text-[#176B45] font-semibold">
-                  {getCategoryLabel(workerDetail.worker.workerType)} •{' '}
-                  {getWorkerWageLabel(workerDetail.worker.wageCalculationType)} (
-                  {formatCurrency(workerDetail.worker.defaultRate)}
-                  {workerDetail.worker.wageCalculationType === 'PUDI_COUNT' ? '/pudi' : '/day'})
+                  {getCategoryLabel(selectedWorker.workerType)} •{' '}
+                  {formatCurrency(selectedWorker.defaultRate)}
+                  {selectedWorker.wageCalculationType === 'PUDI_COUNT' ? '/pudi' : '/day'}
                 </span>
               </div>
 
               <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#F2FAF5] to-white border border-[#176B45]/25 shadow-sm">
                 <span className="text-[10px] uppercase tracking-wider text-[#176B45] font-semibold block">
-                  Selected Week (Mon–Sun)
+                  Unsettled Work Total
                 </span>
-                <strong className="text-sm text-[#0B2B20] block mt-1">
-                  {workerDetail.period.periodLabel}
+                <strong className="text-sm text-[#0B2B20] block mt-1 tabular-nums">
+                  {formatUnitsLabel(
+                    selectedWorker.unsettledWorkUnits,
+                    selectedWorker.wageCalculationType
+                  )}
                 </strong>
                 <span className="text-[#6A7870]">
-                  {workerDetail.earningsSummary.totalLogsInWeek} work record(s) logged
+                  Across {selectedWorker.unsettledWeeksCount} week(s)
                 </span>
               </div>
 
               <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#0B2B20] to-[#176B45] text-white border border-[#C5A46D]/40 shadow-sm">
                 <span className="text-[10px] uppercase tracking-wider text-[#E8EFE9]/80 font-semibold block">
-                  Total Salary Earned
+                  Total Unsettled Salary
                 </span>
                 <strong className="text-base font-extrabold text-[#F6E6C6] block mt-1 tabular-nums">
-                  {formatCurrency(workerDetail.earningsSummary.unsettledEarnings)}
+                  {formatCurrency(selectedWorker.totalUnsettledSalary)}
                 </strong>
                 <span className="text-[#E8EFE9]/80">
-                  {formatNumber(workerDetail.earningsSummary.unsettledUnits)}{' '}
-                  {workerDetail.worker.wageCalculationType === 'PUDI_COUNT' ? 'pudi' : 'days'}
-                  {workerDetail.earningsSummary.settledLogsCount > 0 &&
-                    ` (+${formatCurrency(workerDetail.earningsSummary.settledEarnings)} settled)`}
+                  {selectedWorker.unpaidSlipsBalance > 0
+                    ? `Work ${formatCurrency(selectedWorker.unsettledWorkEarnings)} + Due ${formatCurrency(selectedWorker.unpaidSlipsBalance)}`
+                    : 'All unsettled logs'}
                 </span>
               </div>
 
               <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#FFF9EB] to-white border border-[#C5A46D]/50 shadow-sm">
                 <span className="text-[10px] uppercase tracking-wider text-[#8E6C32] font-semibold block">
-                  Outstanding Advance
+                  Advance Balance
                 </span>
                 <strong className="text-base font-extrabold text-red-700 block mt-1 tabular-nums">
-                  {formatCurrency(workerDetail.advanceSummary.totalOutstandingAdvance)}
+                  {formatCurrency(selectedWorker.outstandingAdvance)}
                 </strong>
-                <span className="text-[#6A7870]">
-                  Prev {formatCurrency(workerDetail.advanceSummary.previousOutstandingAdvance)} + Week{' '}
-                  {formatCurrency(workerDetail.advanceSummary.advancesGivenThisWeek)}
-                </span>
+                <span className="text-[#6A7870]">Available to recover</span>
               </div>
-            </motion.div>
+            </div>
 
-            {/* 2. DAILY SALARY BREAKDOWN FOR SELECTED WEEK */}
+            {/* 2. ORIGINAL WEEK-WISE UNSETTLED BREAKDOWN */}
             <div className="border border-[#DFDCD0] rounded-2xl overflow-hidden shadow-sm bg-white">
               <div className="px-4 py-3 bg-[#FAF9F5] border-b border-[#E4E7DF] flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B2B20]">
-                  Daily Work &amp; Salary Breakdown ({workerDetail.period.periodLabel})
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B2B20] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#176B45]" />
+                  {t('salaries.weekBreakdown')} ({selectedWorker.unsettledWeeks.length})
                 </h3>
                 <span className="text-xs text-[#6A7870]">
-                  Unsettled Earned:{' '}
-                  <strong className="text-[#176B45] tabular-nums">
-                    {formatCurrency(workerDetail.earningsSummary.unsettledEarnings)}
-                  </strong>
+                  Original Monday–Sunday records preserved separately
                 </span>
               </div>
 
-              {workerDetail.dailyWorkRecords.length === 0 ? (
+              {selectedWorker.unsettledWeeks.length === 0 ? (
                 <p className="p-5 text-xs text-[#6A7870] text-center">
-                  No daily work logs recorded for {workerDetail.worker.name} in this week. You can still enter a manual weekly salary amount below.
+                  No unsettled daily work logs across any week for {selectedWorker.workerName}.
                 </p>
               ) : (
-                <div className="overflow-x-auto max-h-56">
-                  <table className="w-full text-xs">
-                    <thead className="bg-[#0B2B20] text-[#F7F5EE] uppercase border-b-2 border-[#C5A46D]">
-                      <tr>
-                        <th className="text-left px-3.5 py-2.5">Date</th>
-                        <th className="text-left px-3.5 py-2.5">Work Type</th>
-                        <th className="text-right px-3.5 py-2.5">
-                          {workerDetail.worker.wageCalculationType === 'PUDI_COUNT'
-                            ? 'Work Qty (Pudi)'
-                            : 'Attendance (Days)'}
-                        </th>
-                        <th className="text-right px-3.5 py-2.5">
-                          {workerDetail.worker.wageCalculationType === 'PUDI_COUNT'
-                            ? 'Piece Rate'
-                            : 'Daily Wage'}
-                        </th>
-                        <th className="text-right px-3.5 py-2.5">Daily Earned Salary</th>
-                        <th className="text-center px-3.5 py-2.5">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EAECE6] bg-white">
-                      {workerDetail.dailyWorkRecords.map((log: any) => (
-                        <tr
-                          key={log.id}
-                          className={
-                            log.isSettled
-                              ? 'bg-[#F7F5EE]/70 text-[#6A7870]'
-                              : 'even:bg-[#F7F5EE]/45 hover:bg-[#E8EFE9]/50 transition-colors'
-                          }
-                        >
-                          <td className="px-3.5 py-2.5 whitespace-nowrap font-medium text-[#0B2B20]">
-                            {log.dayName} {formatDate(log.date)}
-                          </td>
-                          <td className="px-3.5 py-2.5 font-medium text-[#176B45]">{log.workType}</td>
-                          <td className="px-3.5 py-2.5 text-right font-medium tabular-nums">
-                            {formatNumber(log.unitsCount)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right tabular-nums">
-                            {formatCurrency(log.rateApplied)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right font-bold text-[#0B2B20] tabular-nums">
-                            {formatCurrency(log.totalEarnings)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-center">
-                            {log.isSettled ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">
-                                <Lock className="w-2.5 h-2.5" />
-                                Paid ({log.settledBySalaryNumber})
-                              </span>
+                <div className="divide-y divide-[#EAECE6]">
+                  {selectedWorker.unsettledWeeks.map((week, idx) => {
+                    const isExpanded = expandedWeekKey === week.weekStartDate;
+                    return (
+                      <div key={week.weekStartDate} className="bg-white">
+                        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-[#F7F5EE]/60 transition-colors">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedWeekKey(isExpanded ? null : week.weekStartDate)
+                            }
+                            className="flex items-center gap-2.5 text-left min-w-0 flex-1"
+                          >
+                            {isExpanded ? (
+                              <ChevronUp className="w-4 h-4 text-[#176B45] shrink-0" />
                             ) : (
-                              <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-200">
-                                Unsettled
-                              </span>
+                              <ChevronDown className="w-4 h-4 text-[#6A7870] shrink-0" />
                             )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                            <div>
+                              <p className="text-xs font-bold text-[#0B2B20] flex flex-wrap items-center gap-2">
+                                <span>
+                                  Week {idx + 1}: {week.periodLabel}
+                                </span>
+                                {week.isCurrentWeek && (
+                                  <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-[#E8EFE9] text-[#176B45]">
+                                    Current Week
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-[#6A7870] mt-0.5">
+                                {formatUnitsLabel(
+                                  week.unitsCount,
+                                  selectedWorker.wageCalculationType
+                                )}{' '}
+                                • {week.logsCount} log(s)
+                                {week.advancesInWeek.length > 0 &&
+                                  ` • Advances in week: ${formatCurrency(
+                                    week.advancesInWeek.reduce((s, a) => s + a.amount, 0)
+                                  )}`}
+                              </p>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-sm font-extrabold text-[#176B45] tabular-nums">
+                              {formatCurrency(week.earnedAmount)}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                handleSwitchSettleMode('SINGLE_WEEK', week.weekStartDate);
+                                document
+                                  .getElementById('consolidated-salary-entry-box')
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                              }}
+                            >
+                              Settle This Week
+                            </Button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="px-4 pb-3">
+                            <div className="border border-[#E4E7DF] rounded-xl overflow-x-auto">
+                              <table className="w-full text-xs">
+                                <thead className="bg-[#0B2B20] text-[#F7F5EE] uppercase border-b border-[#C5A46D]">
+                                  <tr>
+                                    <th className="text-left px-3 py-2">Date</th>
+                                    <th className="text-left px-3 py-2">Work Type</th>
+                                    <th className="text-right px-3 py-2">
+                                      {selectedWorker.wageCalculationType === 'PUDI_COUNT'
+                                        ? 'Qty (Pudi)'
+                                        : 'Days'}
+                                    </th>
+                                    <th className="text-right px-3 py-2">Rate</th>
+                                    <th className="text-right px-3 py-2">Earned</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#EAECE6] bg-[#FAF9F5]/60">
+                                  {week.workLogs.map((log) => (
+                                    <tr key={log.id}>
+                                      <td className="px-3 py-2 whitespace-nowrap font-medium text-[#0B2B20]">
+                                        {log.dayName} {formatDate(log.date)}
+                                      </td>
+                                      <td className="px-3 py-2 text-[#176B45] font-medium">
+                                        {log.workType}
+                                      </td>
+                                      <td className="px-3 py-2 text-right tabular-nums">
+                                        {formatNumber(log.unitsCount)}
+                                      </td>
+                                      <td className="px-3 py-2 text-right tabular-nums">
+                                        {formatCurrency(log.rateApplied)}
+                                      </td>
+                                      <td className="px-3 py-2 text-right font-bold text-[#0B2B20] tabular-nums">
+                                        {formatCurrency(log.totalEarnings)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            {/* Advances Taken During Selected Week (if any) */}
-            {workerDetail.advanceSummary.advancesInPeriod.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-[#FFF9EB] border border-[#C5A46D]/50 text-xs space-y-1">
-                <p className="font-bold text-[#0B2B20]">
-                  Advances Given During Selected Week ({formatCurrency(workerDetail.advanceSummary.advancesGivenThisWeek)})
-                </p>
-                {workerDetail.advanceSummary.advancesInPeriod.map((a: any) => (
-                  <p key={a.id} className="text-[#5C4924]">
-                    • {formatDate(a.date)} — <strong className="font-mono text-[#176B45]">{a.advanceNumber}</strong> ({formatPaymentMethod(a.paymentMethod)}):{' '}
-                    <strong>{formatCurrency(a.amount)}</strong> {a.notes ? `— ${a.notes}` : ''}
-                  </p>
-                ))}
+            {/* 2B. EXISTING UNPAID / PARTIAL SALARY STATEMENTS (SEPARATE BALANCE PAYMENT) */}
+            {selectedWorker.unpaidSlips.length > 0 && (
+              <div className="border border-amber-300 rounded-2xl overflow-hidden bg-amber-50/50 shadow-sm">
+                <div className="px-4 py-3 bg-amber-100/70 border-b border-amber-200 flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-950">
+                    Unpaid / Partial Salary Statements ({selectedWorker.unpaidSlips.length})
+                  </h3>
+                  <span className="text-xs font-bold text-amber-900 tabular-nums">
+                    Due: {formatCurrency(selectedWorker.unpaidSlipsBalance)}
+                  </span>
+                </div>
+                <div className="divide-y divide-amber-200/70">
+                  {selectedWorker.unpaidSlips.map((slip) => (
+                    <div
+                      key={slip.id}
+                      className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-[#176B45]">
+                          {slip.salaryNumber}
+                        </span>{' '}
+                        <span className="text-[#6A7870]">({slip.periodLabel})</span>
+                        <p className="text-[11px] text-[#5C4924] mt-0.5">
+                          Net {formatCurrency(slip.netSalary)} • Paid{' '}
+                          {formatCurrency(slip.amountPaid)} • Remaining{' '}
+                          <strong className="text-red-700">
+                            {formatCurrency(slip.remainingSalary)}
+                          </strong>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="gold"
+                          onClick={() => {
+                            setPayDueModal(slip);
+                            setPayDueAmount(String(slip.remainingSalary));
+                            setPayDueMethod(slip.paymentMethod || 'CASH');
+                          }}
+                        >
+                          {t('salaries.payBalance')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openReceiptById(slip)}
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          {t('salaries.viewReceipt')}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
-            {/* 3. 3D WEEKLY SALARY ENTRY & PAYMENT WORKFLOW */}
+            {/* 3. SALARY SETTLEMENT ENTRY */}
             <div
-              id="worker-salary-entry-box"
-              className="border-2 border-[#176B45]/25 rounded-2xl p-4 sm:p-5 bg-gradient-to-b from-white to-[#FAF9F5]/80 shadow-[0_12px_28px_-12px_rgba(11,43,32,0.14)]"
+              id="consolidated-salary-entry-box"
+              className="border-2 border-[#176B45]/25 rounded-2xl p-4 sm:p-5 bg-gradient-to-b from-white to-[#FAF9F5]/80 shadow-[0_12px_28px_-12px_rgba(11,43,32,0.14)] space-y-4"
             >
-              {!workerDetail.settlementState.canPayNewSalary ? (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#0B2B20]">
-                        Salary Status for Selected Week
-                      </h3>
-                      <p className="text-xs text-[#6A7870] mt-0.5">
-                        {workerDetail.settlementState.blockingReason}
-                      </p>
-                    </div>
-                    {workerDetail.settlementState.settledSlipsInWeek?.length > 0 && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          const s = workerDetail.settlementState.settledSlipsInWeek[0];
-                          setDetailModalOpen(false);
-                          openReceiptById(s);
-                        }}
-                      >
-                        <Printer className="w-4 h-4" />
-                        View Receipt
-                      </Button>
-                    )}
-                  </div>
+              {selectedWorker.unsettledWeeks.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-[#E4E7DF]">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchSettleMode('ALL_WEEKS')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      settleMode === 'ALL_WEEKS'
+                        ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-[#F6E6C6] border-[#C5A46D]/45 shadow-sm'
+                        : 'bg-white text-[#5C6B62] border-[#DFDCD0] hover:text-[#0B2B20]'
+                    }`}
+                  >
+                    {t('salaries.settleAllWeeks')} ({formatCurrency(selectedWorker.unsettledWorkEarnings)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSwitchSettleMode(
+                        'SINGLE_WEEK',
+                        selectedWeekStart || selectedWorker.unsettledWeeks[0]?.weekStartDate
+                      )
+                    }
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      settleMode === 'SINGLE_WEEK'
+                        ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-[#F6E6C6] border-[#C5A46D]/45 shadow-sm'
+                        : 'bg-white text-[#5C6B62] border-[#DFDCD0] hover:text-[#0B2B20]'
+                    }`}
+                  >
+                    {t('salaries.settleSingleWeek')}
+                  </button>
                 </div>
-              ) : (
-                <AnimatePresence mode="wait">
-                  {entryStep === 'edit' ? (
-                    <motion.form
-                      key="salary-entry-edit"
-                      initial={prefersReduced ? false : { opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, x: -10 }}
-                      transition={{ duration: 0.22 }}
-                      onSubmit={handleProceedToPreview}
-                      className="space-y-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-[#0B2B20] flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-[#C5A46D]" />
-                          Weekly Salary Entry — {workerDetail.worker.name}
-                        </h3>
-                        <span className="text-xs text-[#6A7870]">
-                          Pre-filled from daily work logs; edit freely before paying
-                        </span>
-                      </div>
+              )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <AnimatePresence mode="wait">
+                {entryStep === 'edit' ? (
+                  <motion.form
+                    key="salary-entry-edit"
+                    initial={prefersReduced ? false : { opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, x: -10 }}
+                    transition={{ duration: 0.22 }}
+                    onSubmit={handleProceedToPreview}
+                    className="space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-[#0B2B20] flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-[#C5A46D]" />
+                        {isMultiWeekMode
+                          ? `Settle All ${selectedWorker.unsettledWeeks.length} Unsettled Weeks — ${selectedWorker.workerName}`
+                          : `Settle Week — ${
+                              activeSingleWeek?.periodLabel || currentWeekPeriod?.periodLabel || ''
+                            }`}
+                      </h3>
+                      <span className="text-xs text-[#6A7870]">
+                        {isMultiWeekMode
+                          ? 'Generates separate original weekly statements & locks all logs'
+                          : 'Pre-filled from daily work logs; edit freely before paying'}
+                      </span>
+                    </div>
+
+                    {!isMultiWeekMode && selectedWorker.unsettledWeeks.length > 1 && (
+                      <div className="max-w-sm">
+                        <Select
+                          label="Select Unsettled Week"
+                          value={selectedWeekStart}
+                          onChange={(e) => handleSwitchSettleMode('SINGLE_WEEK', e.target.value)}
+                          options={selectedWorker.unsettledWeeks.map((w, i) => ({
+                            value: w.weekStartDate,
+                            label: `Week ${i + 1}: ${w.periodLabel} (${formatCurrency(w.earnedAmount)})`,
+                          }))}
+                        />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {isMultiWeekMode ? (
+                        <Input
+                          label="Total Unsettled Salary Amount (₹)"
+                          leftIcon={IndianRupee}
+                          type="text"
+                          disabled
+                          value={String(validEnteredSalary)}
+                        />
+                      ) : (
                         <Input
                           label="Weekly Salary Amount (₹)"
                           leftIcon={IndianRupee}
@@ -1418,222 +1694,268 @@ export default function SalariesPage() {
                           min="1"
                           step="0.01"
                           required
-                          value={entryForm.weeklySalaryAmount}
+                          value={entryForm.salaryAmount}
                           onChange={(e) => handleSalaryAmountChange(e.target.value)}
                           placeholder="Enter weekly salary amount"
                         />
-
-                        <div>
-                          <Input
-                            label={`Advance Deduction (₹) — Max ${formatCurrency(maxDeductible)}`}
-                            leftIcon={HandCoins}
-                            type="number"
-                            min="0"
-                            max={maxDeductible}
-                            step="1"
-                            disabled={outstandingAdv === 0 || validEnteredSalary === 0}
-                            value={entryForm.advanceDeduction}
-                            onChange={(e) => handleDeductionChange(e.target.value)}
-                          />
-                          {outstandingAdv > 0 && validEnteredSalary > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {QUICK_DEDUCTION_PRESETS.filter((p) => p <= maxDeductible).map((amt) => (
-                                <button
-                                  key={amt}
-                                  type="button"
-                                  onClick={() => handleDeductionChange(String(amt))}
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all duration-150 hover:-translate-y-0.5 ${
-                                    Number(entryForm.advanceDeduction) === amt
-                                      ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-white border-[#C5A46D]/45 shadow-sm'
-                                      : 'bg-[#F7F5EE] text-[#0B2B20] border-[#DFDCD0] hover:border-[#176B45]/40'
-                                  }`}
-                                >
-                                  {formatCurrency(amt)}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          {deductionError && (
-                            <p className="text-xs font-semibold text-red-600 mt-1">{deductionError}</p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* 4 Colored Live Calculation Cards */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="p-3.5 rounded-xl bg-[#FAF9F5] border border-[#DFDCD0]">
-                          <p className="text-[10px] uppercase tracking-wider font-semibold text-[#6A7870]">
-                            Weekly Salary
-                          </p>
-                          <p className="text-base font-bold text-[#0B2B20] mt-1 tabular-nums">
-                            {formatCurrency(validEnteredSalary)}
-                          </p>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-[#FFF9EB] border border-[#C5A46D]/50">
-                          <p className="text-[10px] uppercase tracking-wider font-semibold text-[#8E6C32]">
-                            Advance Deduction
-                          </p>
-                          <p className="text-base font-bold text-[#8E6C32] mt-1 tabular-nums">
-                            -{formatCurrency(safeDeduction)}
-                          </p>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white border border-[#C5A46D]/45 shadow-md">
-                          <p className="text-[10px] uppercase tracking-wider font-bold text-[#F6E6C6] flex items-center gap-1">
-                            <Sparkles className="w-3 h-3 text-[#C5A46D]" />
-                            Net Salary Payable
-                          </p>
-                          <p className="text-lg font-extrabold text-white mt-0.5 tabular-nums">
-                            {formatCurrency(netSalaryPayable)}
-                          </p>
-                        </div>
-                        <div className="p-3.5 rounded-xl bg-red-50/90 border border-red-200/80">
-                          <p className="text-[10px] uppercase tracking-wider font-semibold text-red-700">
-                            Remaining Advance
-                          </p>
-                          <p className="text-base font-bold text-red-700 mt-1 tabular-nums">
-                            {formatCurrency(remainingAdvanceBalance)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div>
-                          <Input
-                            label="Salary Paid Amount (₹)"
-                            leftIcon={Wallet}
-                            type="number"
-                            min="0"
-                            max={netSalaryPayable}
-                            step="0.01"
-                            required
-                            value={
-                              paidManuallyEdited ? entryForm.salaryPaidAmount : String(netSalaryPayable)
-                            }
-                            onChange={(e) => {
-                              setPaidManuallyEdited(true);
-                              setEntryForm((prev) => ({ ...prev, salaryPaidAmount: e.target.value }));
-                            }}
-                          />
-                          {paidAmountError && (
-                            <p className="text-xs font-semibold text-red-600 mt-1">{paidAmountError}</p>
-                          )}
-                        </div>
-                        <Select
-                          label="Payment Method"
-                          value={entryForm.paymentMethod}
-                          onChange={(e) => setEntryForm({ ...entryForm, paymentMethod: e.target.value })}
-                          options={[
-                            { value: 'CASH', label: 'Cash' },
-                            { value: 'UPI', label: 'UPI / GPay' },
-                            { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
-                          ]}
-                        />
-                        <Input
-                          label="Notes (Optional)"
-                          leftIcon={FileText}
-                          value={entryForm.notes}
-                          onChange={(e) => setEntryForm({ ...entryForm, notes: e.target.value })}
-                          placeholder="Optional note..."
-                        />
-                      </div>
-
-                      <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => setDetailModalOpen(false)}
-                          className="bg-[#F7F5EE] border border-[#C5A46D]/45"
-                        >
-                          Close
-                        </Button>
-                        <Button
-                          type="submit"
-                          disabled={!!salaryAmountError || !!deductionError || !!paidAmountError}
-                          className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md hover:-translate-y-0.5 px-5"
-                        >
-                          Pay Salary
-                        </Button>
-                      </div>
-                    </motion.form>
-                  ) : (
-                    <motion.div
-                      key="salary-entry-preview"
-                      initial={prefersReduced ? false : { opacity: 0, x: 10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, x: 10 }}
-                      transition={{ duration: 0.22 }}
-                      className="space-y-4"
-                    >
-                      <h3 className="text-sm font-bold text-[#0B2B20]">
-                        Final Payment Preview — {workerDetail.worker.name} ({workerDetail.period.periodLabel})
-                      </h3>
-                      <div className="p-4 rounded-2xl bg-[#FAF9F5] border border-[#DFDCD0] space-y-2.5 text-sm shadow-inner">
-                        <div className="flex justify-between">
-                          <span className="text-[#6A7870]">Weekly Salary Amount</span>
-                          <strong className="tabular-nums text-[#0B2B20]">{formatCurrency(validEnteredSalary)}</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#6A7870]">Total Outstanding Advance</span>
-                          <strong className="tabular-nums">{formatCurrency(outstandingAdv)}</strong>
-                        </div>
-                        <div className="flex justify-between text-[#8E6C32]">
-                          <span>Advance Deduction</span>
-                          <strong className="tabular-nums">-{formatCurrency(safeDeduction)}</strong>
-                        </div>
-                        <div className="flex justify-between p-3 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white font-bold shadow-sm">
-                          <span>Net Salary Payable</span>
-                          <span className="tabular-nums text-[#F6E6C6]">{formatCurrency(netSalaryPayable)}</span>
-                        </div>
-                        <div className="flex justify-between text-[#176B45] font-semibold">
-                          <span>Salary Paid ({formatPaymentMethod(entryForm.paymentMethod)})</span>
-                          <strong className="tabular-nums">{formatCurrency(effectiveSalaryPaid)}</strong>
-                        </div>
-                        <div className="flex justify-between text-red-700 font-semibold">
-                          <span>Remaining Advance Balance</span>
-                          <strong className="tabular-nums">{formatCurrency(remainingAdvanceBalance)}</strong>
-                        </div>
-                      </div>
-                      {entryError && (
-                        <AlertBanner type="error" message={entryError} onDismiss={() => setEntryError('')} />
                       )}
-                      <div className="flex justify-between gap-2 pt-1">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => setEntryStep('edit')}
-                          className="bg-[#F7F5EE] border border-[#C5A46D]/45"
-                        >
-                          <ArrowLeft className="w-4 h-4" />
-                          Back &amp; Edit
-                        </Button>
-                        <Button
-                          type="button"
-                          loading={entrySubmitting}
-                          onClick={handleConfirmAndPaySalary}
-                          className="bg-gradient-to-r from-[#176B45] via-[#135A39] to-[#0B2B20] border border-[#C5A46D]/45 shadow-[0_10px_24px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-6"
-                        >
-                          <CheckCircle2 className="w-4 h-4 text-[#F6E6C6]" />
-                          Confirm &amp; Pay Salary
-                        </Button>
+
+                      <div>
+                        <Input
+                          label={`Advance Deduction (₹) — Max ${formatCurrency(maxDeductible)}`}
+                          leftIcon={HandCoins}
+                          type="number"
+                          min="0"
+                          max={maxDeductible}
+                          step="1"
+                          disabled={outstandingAdv === 0 || validEnteredSalary === 0}
+                          value={entryForm.advanceDeduction}
+                          onChange={(e) => handleDeductionChange(e.target.value)}
+                        />
+                        {outstandingAdv > 0 && validEnteredSalary > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            {QUICK_DEDUCTION_PRESETS.filter((p) => p <= maxDeductible).map((amt) => (
+                              <button
+                                key={amt}
+                                type="button"
+                                onClick={() => handleDeductionChange(String(amt))}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all duration-150 hover:-translate-y-0.5 ${
+                                  Number(entryForm.advanceDeduction) === amt
+                                    ? 'bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-white border-[#C5A46D]/45 shadow-sm'
+                                    : 'bg-[#F7F5EE] text-[#0B2B20] border-[#DFDCD0] hover:border-[#176B45]/40'
+                                }`}
+                              >
+                                {formatCurrency(amt)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {deductionError && (
+                          <p className="text-xs font-semibold text-red-600 mt-1">{deductionError}</p>
+                        )}
                       </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              )}
+                    </div>
+
+                    {/* 4 Live Calculation Cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3.5 rounded-xl bg-[#FAF9F5] border border-[#DFDCD0]">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold text-[#6A7870]">
+                          Salary Amount
+                        </p>
+                        <p className="text-base font-bold text-[#0B2B20] mt-1 tabular-nums">
+                          {formatCurrency(validEnteredSalary)}
+                        </p>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-[#FFF9EB] border border-[#C5A46D]/50">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold text-[#8E6C32]">
+                          Advance Deduction
+                        </p>
+                        <p className="text-base font-bold text-[#8E6C32] mt-1 tabular-nums">
+                          -{formatCurrency(safeDeduction)}
+                        </p>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white border border-[#C5A46D]/45 shadow-md">
+                        <p className="text-[10px] uppercase tracking-wider font-bold text-[#F6E6C6] flex items-center gap-1">
+                          <Sparkles className="w-3 h-3 text-[#C5A46D]" />
+                          Net Salary Payable
+                        </p>
+                        <p className="text-lg font-extrabold text-white mt-0.5 tabular-nums">
+                          {formatCurrency(netSalaryPayable)}
+                        </p>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-red-50/90 border border-red-200/80">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold text-red-700">
+                          Remaining Advance
+                        </p>
+                        <p className="text-base font-bold text-red-700 mt-1 tabular-nums">
+                          {formatCurrency(remainingAdvanceBalance)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div>
+                        <Input
+                          label="Salary Paid Amount (₹)"
+                          leftIcon={Wallet}
+                          type="number"
+                          min="0"
+                          max={netSalaryPayable}
+                          step="0.01"
+                          required
+                          value={
+                            paidManuallyEdited ? entryForm.salaryPaidAmount : String(netSalaryPayable)
+                          }
+                          onChange={(e) => {
+                            setPaidManuallyEdited(true);
+                            setEntryForm((prev) => ({ ...prev, salaryPaidAmount: e.target.value }));
+                          }}
+                        />
+                        {paidAmountError && (
+                          <p className="text-xs font-semibold text-red-600 mt-1">{paidAmountError}</p>
+                        )}
+                      </div>
+                      <Select
+                        label="Payment Method"
+                        value={entryForm.paymentMethod}
+                        onChange={(e) => setEntryForm({ ...entryForm, paymentMethod: e.target.value })}
+                        options={[
+                          { value: 'CASH', label: 'Cash' },
+                          { value: 'UPI', label: 'UPI / GPay' },
+                          { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
+                        ]}
+                      />
+                      <Input
+                        label="Notes (Optional)"
+                        leftIcon={FileText}
+                        value={entryForm.notes}
+                        onChange={(e) => setEntryForm({ ...entryForm, notes: e.target.value })}
+                        placeholder="Optional note..."
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setDetailModalOpen(false)}
+                        className="bg-[#F7F5EE] border border-[#C5A46D]/45"
+                      >
+                        Close
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={!!salaryAmountError || !!deductionError || !!paidAmountError}
+                        className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md hover:-translate-y-0.5 px-5"
+                      >
+                        {t('salaries.paySalary')}
+                      </Button>
+                    </div>
+                  </motion.form>
+                ) : (
+                  <motion.div
+                    key="salary-entry-preview"
+                    initial={prefersReduced ? false : { opacity: 0, x: 10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, x: 10 }}
+                    transition={{ duration: 0.22 }}
+                    className="space-y-4"
+                  >
+                    <h3 className="text-sm font-bold text-[#0B2B20]">
+                      Final Payment Preview — {selectedWorker.workerName}
+                      {isMultiWeekMode
+                        ? ` (${multiWeekPlan.length} Separate Weekly Statements)`
+                        : ` (${activeSingleWeek?.periodLabel || currentWeekPeriod?.periodLabel || ''})`}
+                    </h3>
+
+                    {isMultiWeekMode && (
+                      <div className="border border-[#DFDCD0] rounded-xl overflow-x-auto bg-white">
+                        <table className="w-full text-xs">
+                          <thead className="bg-[#0B2B20] text-[#F7F5EE] uppercase">
+                            <tr>
+                              <th className="text-left px-3 py-2">Original Week</th>
+                              <th className="text-right px-3 py-2">Gross</th>
+                              <th className="text-right px-3 py-2">Adv. Ded.</th>
+                              <th className="text-right px-3 py-2">Net</th>
+                              <th className="text-right px-3 py-2">Paid Now</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EAECE6]">
+                            {multiWeekPlan.map((p) => (
+                              <tr key={p.weekStartDate}>
+                                <td className="px-3 py-2 font-medium text-[#0B2B20]">
+                                  {p.periodLabel}
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums">
+                                  {formatCurrency(p.grossSalary)}
+                                </td>
+                                <td className="px-3 py-2 text-right text-[#8E6C32] tabular-nums">
+                                  -{formatCurrency(p.advanceRecovery)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                                  {formatCurrency(p.netSalary)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-bold text-[#176B45] tabular-nums">
+                                  {formatCurrency(p.amountPaid)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    <div className="p-4 rounded-2xl bg-[#FAF9F5] border border-[#DFDCD0] space-y-2.5 text-sm shadow-inner">
+                      <div className="flex justify-between">
+                        <span className="text-[#6A7870]">Total Salary Amount</span>
+                        <strong className="tabular-nums text-[#0B2B20]">
+                          {formatCurrency(validEnteredSalary)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#6A7870]">Total Outstanding Advance</span>
+                        <strong className="tabular-nums">{formatCurrency(outstandingAdv)}</strong>
+                      </div>
+                      <div className="flex justify-between text-[#8E6C32]">
+                        <span>Advance Deduction</span>
+                        <strong className="tabular-nums">-{formatCurrency(safeDeduction)}</strong>
+                      </div>
+                      <div className="flex justify-between p-3 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white font-bold shadow-sm">
+                        <span>Net Salary Payable</span>
+                        <span className="tabular-nums text-[#F6E6C6]">
+                          {formatCurrency(netSalaryPayable)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[#176B45] font-semibold">
+                        <span>Salary Paid ({formatPaymentMethod(entryForm.paymentMethod)})</span>
+                        <strong className="tabular-nums">{formatCurrency(effectiveSalaryPaid)}</strong>
+                      </div>
+                      <div className="flex justify-between text-red-700 font-semibold">
+                        <span>Remaining Advance Balance</span>
+                        <strong className="tabular-nums">
+                          {formatCurrency(remainingAdvanceBalance)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={entrySubmitting}
+                        onClick={() => setEntryStep('edit')}
+                        className="bg-[#F7F5EE] border border-[#C5A46D]/45"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                        Back &amp; Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        loading={entrySubmitting}
+                        onClick={handleConfirmAndPaySalary}
+                        className="bg-gradient-to-r from-[#176B45] via-[#135A39] to-[#0B2B20] border border-[#C5A46D]/45 shadow-[0_10px_24px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-6"
+                      >
+                        <CheckCircle2 className="w-4 h-4 text-[#F6E6C6]" />
+                        {t('salaries.confirmAndPay')}
+                      </Button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
-            {/* 4. PREVIOUS SALARY & ADVANCE HISTORY TABLE (ACTUAL STORED RECORDS) */}
+            {/* 4. PREVIOUS SALARY & ADVANCE HISTORY TABLE */}
             <div className="border border-[#DFDCD0] rounded-2xl overflow-hidden bg-white shadow-sm">
               <div className="px-4 py-3 bg-[#FAF9F5] border-b border-[#E4E7DF] flex items-center justify-between">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#0B2B20]">
-                  Previous Salary &amp; Advance History ({workerDetail.historyRows.length})
+                  Previous Salary &amp; Advance History ({selectedWorker.historyRows.length})
                 </h3>
                 <span className="text-xs text-[#6A7870]">Actual saved records</span>
               </div>
 
-              {workerDetail.historyRows.length === 0 ? (
+              {selectedWorker.historyRows.length === 0 ? (
                 <p className="p-5 text-xs text-[#6A7870] text-center">
-                  No previous salary or advance history for {workerDetail.worker.name}.
+                  No previous salary or advance history for {selectedWorker.workerName}.
                 </p>
               ) : (
                 <div className="overflow-x-auto max-h-56">
@@ -1649,8 +1971,11 @@ export default function SalariesPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECE6] bg-white">
-                      {workerDetail.historyRows.map((h: any) => (
-                        <tr key={h.id} className="even:bg-[#F7F5EE]/50 hover:bg-[#E8EFE9]/50 transition-colors">
+                      {selectedWorker.historyRows.map((h: any) => (
+                        <tr
+                          key={h.id}
+                          className="even:bg-[#F7F5EE]/50 hover:bg-[#E8EFE9]/50 transition-colors"
+                        >
                           <td className="px-3.5 py-2.5">
                             <span className="font-medium text-[#0B2B20] block">
                               {h.dateOrWeek}
@@ -1692,6 +2017,55 @@ export default function SalariesPage() {
         )}
       </Modal>
 
+      {/* MULTI-WEEK SETTLEMENT RECEIPT SUMMARY MODAL */}
+      <Modal
+        isOpen={!!multiReceiptSlips}
+        onClose={() => setMultiReceiptSlips(null)}
+        title="Consolidated Salary Settlement Complete"
+        subtitle={
+          multiReceiptSlips?.length
+            ? `${multiReceiptSlips[0].workerName} — ${multiReceiptSlips.length} separate weekly statements generated`
+            : ''
+        }
+        size="md"
+        headerIcon={<CheckCircle2 className="w-5 h-5" />}
+      >
+        {multiReceiptSlips && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+              Each original Monday–Sunday week has its own locked salary statement and receipt below.
+            </div>
+            <div className="border border-[#DFDCD0] rounded-xl overflow-hidden divide-y divide-[#EAECE6]">
+              {multiReceiptSlips.map((slip) => (
+                <div
+                  key={slip.id}
+                  className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-white"
+                >
+                  <div>
+                    <p className="font-mono font-bold text-[#176B45]">{slip.salaryNumber}</p>
+                    <p className="text-[#6A7870]">
+                      {formatDate(slip.weekStartDate)} – {formatDate(slip.weekEndDate)}
+                    </p>
+                    <p className="mt-0.5 text-[#0B2B20]">
+                      Gross {formatCurrency(slip.grossSalary)} • Deducted{' '}
+                      {formatCurrency(slip.advanceDeduction)} • Paid{' '}
+                      <strong className="text-[#176B45]">{formatCurrency(slip.amountPaid)}</strong>
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => openReceiptById(slip)}>
+                    <Printer className="w-3.5 h-3.5" />
+                    {t('salaries.viewReceipt')}
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-2 border-t border-[#E4E7DF]">
+              <Button onClick={() => setMultiReceiptSlips(null)}>Done</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* PAY REMAINING SALARY BALANCE MODAL */}
       <Modal
         isOpen={!!payDueModal}
@@ -1705,7 +2079,9 @@ export default function SalariesPage() {
           <form onSubmit={handlePayRemainingBalance} className="space-y-4">
             <div className="p-4 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white border border-[#C5A46D]/45 flex justify-between text-sm shadow-sm">
               <span className="text-[#E8EFE9]/85">Remaining Salary Due:</span>
-              <strong className="text-[#F6E6C6] tabular-nums">{formatCurrency(payDueModal.remainingSalary)}</strong>
+              <strong className="text-[#F6E6C6] tabular-nums">
+                {formatCurrency(payDueModal.remainingSalary)}
+              </strong>
             </div>
             <Input
               label="Amount Being Paid (₹)"
