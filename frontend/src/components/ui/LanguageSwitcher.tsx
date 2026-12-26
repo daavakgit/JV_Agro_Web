@@ -51,7 +51,7 @@ export function LanguageSwitcher({
       role="group"
       aria-label={t('common.switchLanguage')}
       className={cn(
-        'inline-flex items-center gap-0.5 p-1 rounded-xl border text-[11px] font-semibold shrink-0',
+        'inline-flex items-center gap-0.5 p-0.5 sm:p-1 rounded-xl border text-[10.5px] sm:text-[11px] font-semibold shrink-0',
         wrapperClass,
         className
       )}
@@ -66,7 +66,7 @@ export function LanguageSwitcher({
             onClick={() => setLanguage(code)}
             aria-pressed={active}
             className={cn(
-              'relative px-2.5 py-1 rounded-lg transition-colors duration-200 whitespace-nowrap leading-none',
+              'relative px-2 sm:px-2.5 py-1 rounded-lg transition-colors duration-200 whitespace-nowrap leading-none',
               active ? 'font-bold' : inactiveTextClass
             )}
           >

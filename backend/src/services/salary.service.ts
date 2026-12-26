@@ -1274,6 +1274,10 @@ export class SalaryService {
 
     const salaryNumber = await this.generateNextSalaryNumber();
     const advanceNumber = inlineNewAdvance > 0 ? await this.generateNextAdvanceNumber() : null;
+    const expenseNumber =
+      amountPaid > 0 && dbManager.isUsingPrisma()
+        ? await this.generateUniqueSalaryExpenseNumber(prisma, salaryNumber)
+        : null;
     const selectedLogIds = selectedLogs.map((l) => l.id);
     const periodLabel = `${formatDisplayDate(periodValidation.weekStartDate)} – ${formatDisplayDate(periodValidation.weekEndDate)}`;
     const paymentMethod = (data.paymentMethod || 'CASH').toUpperCase();
@@ -1386,8 +1390,7 @@ export class SalaryService {
         });
 
         // Auto-log expense entry ONLY for salary payout (kept separate from advances already disbursed)
-        if (amountPaid > 0) {
-          const expenseNumber = await this.generateUniqueSalaryExpenseNumber(tx, created.salaryNumber);
+        if (amountPaid > 0 && expenseNumber) {
           await tx.expense.create({
             data: {
               expenseNumber,
@@ -1404,7 +1407,7 @@ export class SalaryService {
         }
 
         return created;
-      });
+      }, { maxWait: 10000, timeout: 30000 });
 
       return this.getById(salary.id);
     }
@@ -1551,6 +1554,11 @@ export class SalaryService {
       const totalPaid = alreadyPaid + payAmt;
       const remaining = Math.max(0, salary.netSalary - totalPaid);
       const paymentStatus = remaining === 0 ? 'PAID' : 'PARTIAL';
+      const expenseNumber = await this.generateUniqueSalaryExpenseNumber(
+        prisma,
+        salary.salaryNumber,
+        true
+      );
 
       const updated = await prisma.$transaction(async (tx) => {
         const up = await tx.weeklySalary.update({
@@ -1565,7 +1573,6 @@ export class SalaryService {
           },
         });
 
-        const expenseNumber = await this.generateUniqueSalaryExpenseNumber(tx, salary.salaryNumber, true);
         await tx.expense.create({
           data: {
             expenseNumber,
@@ -1581,7 +1588,7 @@ export class SalaryService {
         });
 
         return up;
-      });
+      }, { maxWait: 10000, timeout: 30000 });
 
       return updated;
     }

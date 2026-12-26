@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
@@ -22,8 +22,6 @@ import {
   Settings,
   LogOut,
   Menu,
-  Bell,
-  Search,
   Calendar,
   ChevronDown,
   Layers,
@@ -86,8 +84,6 @@ export function AppLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showNotifs, setShowNotifs] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showBatchMenu, setShowBatchMenu] = useState(false);
   const [createBatchOpen, setCreateBatchOpen] = useState(false);
@@ -106,7 +102,6 @@ export function AppLayout({
     blocked: boolean;
   } | null>(null);
   const [deleteBatchSubmitting, setDeleteBatchSubmitting] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const prefersReduced = useReducedMotion();
 
   useEffect(() => {
@@ -116,17 +111,6 @@ export function AppLayout({
       router.replace('/worker/dashboard');
     }
   }, [loading, user, isWorker, router]);
-
-  useEffect(() => {
-    const handleShortcut = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', handleShortcut);
-    return () => window.removeEventListener('keydown', handleShortcut);
-  }, []);
 
   // Safety guard: release any stale body scroll lock after route navigation when no modal dialog is open
   useEffect(() => {
@@ -183,19 +167,6 @@ export function AppLayout({
     (currentNav && navLabelMap[currentNav.href]) ||
     pageTitle ||
     t('brand.name');
-
-  const handleGlobalSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) return;
-    const q = searchQuery.toLowerCase();
-    const matchedNav = visibleNavItems.find((item) =>
-      item.label.toLowerCase().includes(q)
-    );
-    if (matchedNav) {
-      router.push(matchedNav.href);
-      setSearchQuery('');
-    }
-  };
 
   const openBatchDetails = async (batchIdToOpen: string) => {
     if (!batchIdToOpen) return;
@@ -432,25 +403,25 @@ export function AppLayout({
         <header
           className={
             isImmersive
-              ? 'sticky top-0 z-30 h-16 bg-[#0B2B20]/35 backdrop-blur-md border-b border-white/15 px-4 lg:px-8 flex items-center justify-between gap-4 no-print'
+              ? 'sticky top-0 z-30 h-16 bg-[#0B2B20]/35 backdrop-blur-md border-b border-white/15 px-2.5 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 no-print'
               : isLuxuryIvory
-              ? 'sticky top-0 z-30 h-16 bg-[#F7F5EE]/85 backdrop-blur-md border-b border-[#DFDCD0] px-4 lg:px-8 flex items-center justify-between gap-4 no-print'
-              : 'sticky top-0 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-[#E4E7DF] px-4 lg:px-8 flex items-center justify-between gap-4 no-print'
+              ? 'sticky top-0 z-30 h-16 bg-[#F7F5EE]/85 backdrop-blur-md border-b border-[#DFDCD0] px-2.5 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 no-print'
+              : 'sticky top-0 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-[#E4E7DF] px-2.5 sm:px-4 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 no-print'
           }
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0 sm:shrink">
             <button
               onClick={() => setSidebarOpen(true)}
               className={
                 isImmersive
-                  ? 'lg:hidden p-2 rounded-xl text-white hover:bg-white/10 transition-colors'
-                  : 'lg:hidden p-2 rounded-xl text-[#0B2B20] hover:bg-[#F7F5EE] transition-colors'
+                  ? 'lg:hidden p-1.5 sm:p-2 rounded-xl text-white hover:bg-white/10 transition-colors shrink-0'
+                  : 'lg:hidden p-1.5 sm:p-2 rounded-xl text-[#0B2B20] hover:bg-[#F7F5EE] transition-colors shrink-0'
               }
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="min-w-0">
+            <div className="hidden sm:block min-w-0">
               <h1
                 className={
                   isImmersive
@@ -463,52 +434,19 @@ export function AppLayout({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3.5">
-            {/* Quick Jump Search with Ctrl+K */}
-            <form onSubmit={handleGlobalSearch} className="hidden md:block relative w-64 lg:w-72 group">
-              <Search
-                className={
-                  isImmersive
-                    ? 'w-4 h-4 text-white/75 group-focus-within:text-[#C5A46D] transition-colors absolute left-3.5 top-1/2 -translate-y-1/2'
-                    : 'w-4 h-4 text-[#6A7870] group-focus-within:text-[#176B45] transition-colors absolute left-3.5 top-1/2 -translate-y-1/2'
-                }
-              />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('common.searchJumpPlaceholder')}
-                className={
-                  isImmersive
-                    ? 'w-full pl-9 pr-14 py-1.5 text-sm bg-[#0B2B20]/55 backdrop-blur-md border border-white/20 rounded-full text-white placeholder:text-white/75 focus:outline-none focus:bg-[#0B2B20]/80 focus:border-[#C5A46D]/60 focus:ring-2 focus:ring-[#C5A46D]/20 transition-all'
-                    : 'w-full pl-9 pr-14 py-1.5 text-sm bg-[#F7F5EE] border border-[#E2E4DA] rounded-xl text-[#26342D] placeholder:text-[#7A857D] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all'
-                }
-              />
-              <kbd
-                className={
-                  isImmersive
-                    ? 'hidden lg:inline-flex items-center px-2 py-0.5 text-[10px] font-semibold text-white/85 bg-white/10 border border-white/20 rounded-full absolute right-2.5 top-1/2 -translate-y-1/2'
-                    : 'hidden lg:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-[#6A7870] bg-white border border-[#E0E2D9] rounded-md absolute right-2.5 top-1/2 -translate-y-1/2'
-                }
-              >
-                Ctrl+K
-              </kbd>
-            </form>
-
+          <div className="flex items-center gap-1.5 sm:gap-3 flex-1 min-w-0 justify-end">
             {/* Header Batch Selector + Add Batch Option */}
-            <div className="relative flex items-center gap-1.5">
+            <div className="relative flex items-center gap-1 sm:gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => {
                   setShowBatchMenu((v) => !v);
-                  setShowNotifs(false);
                   setShowProfileMenu(false);
                 }}
                 className={
                   isImmersive
-                    ? 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-[#C5A46D]/45 text-xs font-semibold text-white shadow-sm transition-all max-w-[200px]'
-                    : 'inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F7F5EE] border border-[#DFDCD0] hover:border-[#C5A46D] text-xs font-semibold text-[#0B2B20] shadow-sm transition-all max-w-[200px]'
+                    ? 'inline-flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-[#C5A46D]/45 text-[11px] sm:text-xs font-semibold text-white shadow-sm transition-all max-w-[112px] sm:max-w-[200px] min-w-0'
+                    : 'inline-flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-[#F7F5EE] border border-[#DFDCD0] hover:border-[#C5A46D] text-[11px] sm:text-xs font-semibold text-[#0B2B20] shadow-sm transition-all max-w-[112px] sm:max-w-[200px] min-w-0'
                 }
                 title="Select or switch active business batch"
               >
@@ -516,7 +454,7 @@ export function AppLayout({
                 <span className="truncate">
                   {selectedBatch ? selectedBatch.batchNumber : t('common.allBatches')}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
+                <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5 opacity-75 shrink-0" />
               </button>
 
               {selectedBatch && (
@@ -525,8 +463,8 @@ export function AppLayout({
                   onClick={() => openBatchDetails(selectedBatch.id)}
                   className={
                     isImmersive
-                      ? 'p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[#F6E6C6] border border-white/20 transition-colors'
-                      : 'p-1.5 rounded-xl bg-[#E8EFE9] hover:bg-[#176B45] text-[#176B45] hover:text-white border border-[#176B45]/20 transition-colors'
+                      ? 'p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[#F6E6C6] border border-white/20 transition-colors shrink-0'
+                      : 'p-1.5 rounded-xl bg-[#E8EFE9] hover:bg-[#176B45] text-[#176B45] hover:text-white border border-[#176B45]/20 transition-colors shrink-0'
                   }
                   title="View Selected Batch Details"
                   aria-label="View Selected Batch Details"
@@ -543,8 +481,9 @@ export function AppLayout({
                     setShowBatchMenu(false);
                     setCreateBatchOpen(true);
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#C5A46D] hover:bg-[#B49158] text-[#0B2B20] text-xs font-bold shadow-sm transition-all active:scale-95 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1 p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-[#C5A46D] hover:bg-[#B49158] text-[#0B2B20] text-xs font-bold shadow-sm transition-all active:scale-95 whitespace-nowrap shrink-0"
                   title="Create a new fresh batch"
+                  aria-label="Create a new fresh batch"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t('common.addBatch')}</span>
@@ -558,7 +497,7 @@ export function AppLayout({
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.97 }}
                     transition={{ duration: 0.16 }}
-                    className="absolute right-0 top-11 w-80 bg-white border border-[#DFDCD0] rounded-2xl shadow-[0_20px_44px_-12px_rgba(11,43,32,0.32)] p-2 z-50"
+                    className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-11 sm:w-80 bg-white border border-[#DFDCD0] rounded-2xl shadow-[0_20px_44px_-12px_rgba(11,43,32,0.32)] p-2 z-50"
                   >
                     <div className="px-3 py-2 border-b border-[#EAECE6] flex items-center justify-between">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B2B20]">
@@ -680,77 +619,26 @@ export function AppLayout({
               <span>{todayLabel}</span>
             </div>
 
-            {/* Notifications */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setShowNotifs((v) => !v);
-                  setShowProfileMenu(false);
-                }}
-                className={
-                  isImmersive
-                    ? 'p-2 rounded-full bg-white/90 text-[#0B2B20] hover:bg-white shadow-sm relative transition-all'
-                    : 'p-2 rounded-xl text-[#5F6F66] hover:text-[#176B45] hover:bg-[#E8EFE9]/70 relative transition-colors border border-transparent hover:border-[#E4E7DF]'
-                }
-                title="Notifications"
-                aria-label="Notifications"
-              >
-                <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="w-2 h-2 rounded-full bg-[#C5A46D] ring-2 ring-white absolute top-1.5 right-1.5" />
-              </button>
-
-              <AnimatePresence>
-                {showNotifs && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                    transition={{ duration: 0.16 }}
-                    className="absolute right-0 mt-2 w-72 bg-white border border-[#E4E7DF] rounded-2xl shadow-[0_18px_40px_-12px_rgba(11,43,32,0.28)] p-4 z-50"
-                  >
-                    <div className="flex items-center justify-between mb-2.5">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B2B20]">
-                        System Notices
-                      </span>
-                      <button
-                        onClick={() => setShowNotifs(false)}
-                        className="text-xs font-medium text-[#6A7870] hover:text-[#0B2B20]"
-                      >
-                        Close
-                      </button>
-                    </div>
-                    <div className="space-y-2.5 text-xs text-[#5E6E65]">
-                      <div className="p-3 rounded-xl bg-[#F7F5EE] border border-[#E4E7DF]">
-                        <p className="font-semibold text-[#0B2B20]">Active Ledger Sync</p>
-                        <p className="mt-0.5 leading-relaxed">
-                          Signed in as {user.name} ({user.role}). All calculations synced with live ledger.
-                        </p>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* User Profile Dropdown & Logout */}
+            {/* User Profile Dropdown */}
             <div
               className={
                 isImmersive
-                  ? 'relative flex items-center gap-2 pl-2.5 sm:pl-3 border-l border-white/20'
-                  : 'relative flex items-center gap-2 pl-2.5 sm:pl-3 border-l border-[#E4E7DF]'
+                  ? 'relative flex items-center sm:pl-3 sm:border-l sm:border-white/20 shrink-0'
+                  : 'relative flex items-center sm:pl-3 sm:border-l sm:border-[#E4E7DF] shrink-0'
               }
             >
               <button
                 type="button"
                 onClick={() => {
                   setShowProfileMenu((v) => !v);
-                  setShowNotifs(false);
+                  setShowBatchMenu(false);
                 }}
                 className={
                   isImmersive
-                    ? 'flex items-center gap-2.5 py-1 px-2 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 transition-colors text-left'
-                    : 'flex items-center gap-2.5 py-1 px-1.5 rounded-xl hover:bg-[#F7F5EE] transition-colors text-left'
+                    ? 'flex items-center gap-2 sm:gap-2.5 p-0.5 sm:py-1 sm:px-2 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 transition-colors text-left'
+                    : 'flex items-center gap-2 sm:gap-2.5 p-0.5 sm:py-1 sm:px-1.5 rounded-full sm:rounded-xl hover:bg-[#F7F5EE] transition-colors text-left'
                 }
+                aria-label="Open profile menu"
               >
                 <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-[#176B45] to-[#0B2B20] text-white font-bold text-sm flex items-center justify-center shrink-0 ring-2 ring-[#C5A46D]/60 shadow-sm">
                   {user.name.charAt(0).toUpperCase()}
@@ -815,19 +703,6 @@ export function AppLayout({
                   </motion.div>
                 )}
               </AnimatePresence>
-
-              <button
-                onClick={logout}
-                className={
-                  isImmersive
-                    ? 'p-2 rounded-full bg-white/10 text-white/85 hover:bg-red-500/80 hover:text-white transition-colors border border-white/15'
-                    : 'p-2 rounded-xl text-[#6A7870] hover:text-red-600 hover:bg-red-50 transition-colors'
-                }
-                title="Logout"
-                aria-label="Logout"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
             </div>
           </div>
         </header>

@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
-import { downloadSaleInvoicePdf } from '@/lib/saleInvoicePdf';
+import { downloadSaleInvoicePdf, downloadBilingualSaleInvoicePdf } from '@/lib/saleInvoicePdf';
+import type { CompanyContactInfo } from '@/lib/invoiceHelpers';
 import { useActiveBatch } from '@/context/BatchContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -114,17 +115,31 @@ export default function SalesPage() {
 
   // Printable / Downloadable Invoice Modal
   const [invoice, setInvoice] = useState<any>(null);
+  const [companyInfo, setCompanyInfo] = useState<CompanyContactInfo | null>(null);
   const [pdfDownloading, setPdfDownloading] = useState(false);
+  const [bilingualPdfDownloading, setBilingualPdfDownloading] = useState(false);
 
   const handleDownloadInvoicePdf = () => {
     if (!invoice) return;
     setPdfDownloading(true);
     try {
-      downloadSaleInvoicePdf(invoice);
+      downloadSaleInvoicePdf(invoice, companyInfo);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setPdfDownloading(false);
+    }
+  };
+
+  const handleDownloadBilingualInvoicePdf = async () => {
+    if (!invoice || bilingualPdfDownloading) return;
+    setBilingualPdfDownloading(true);
+    try {
+      await downloadBilingualSaleInvoicePdf(invoice, companyInfo);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBilingualPdfDownloading(false);
     }
   };
 
@@ -138,12 +153,22 @@ export default function SalesPage() {
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
 
-      const [saleRes, batRes] = await Promise.all([
+      const [saleRes, batRes, setRes] = await Promise.all([
         api.get('/sales', { params }),
         api.get('/inventory', { params: { openOnly: true } }).catch(() => ({ data: { data: [] } })),
+        api.get('/settings').catch(() => ({ data: { data: null } })),
       ]);
       setSales(saleRes.data.data || []);
       setOpenBatches(batRes.data?.data || []);
+      if (setRes.data?.data) {
+        setCompanyInfo({
+          businessName: setRes.data.data.businessName,
+          tagline: setRes.data.data.tagline,
+          address: setRes.data.data.address,
+          contactNumber: setRes.data.data.contactNumber,
+          email: setRes.data.data.email,
+        });
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -1404,7 +1429,7 @@ export default function SalesPage() {
               </p>
             )}
 
-            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25 no-print">
+            <div className="flex flex-wrap justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25 no-print">
               <Button
                 variant="secondary"
                 onClick={() => setInvoice(null)}
@@ -1414,11 +1439,20 @@ export default function SalesPage() {
               </Button>
               <Button
                 type="button"
+                variant="gold"
+                loading={bilingualPdfDownloading}
+                onClick={handleDownloadBilingualInvoicePdf}
+              >
+                <FileDown className="w-4 h-4" />
+                தமிழ் / EN PDF
+              </Button>
+              <Button
+                type="button"
                 loading={pdfDownloading}
                 onClick={handleDownloadInvoicePdf}
-                className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
+                className="bg-gradient-to-r from-[#075E54] to-[#052E24] border border-[#E5BD48]/50 shadow-md"
               >
-                <FileDown className="w-4 h-4 text-[#F6E6C6]" />
+                <FileDown className="w-4 h-4 text-[#E5BD48]" />
                 {t('common.downloadPdf')}
               </Button>
             </div>

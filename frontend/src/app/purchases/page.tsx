@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
+import { downloadPurchaseInvoicePdf, type PurchaseInvoiceAudience } from '@/lib/purchaseInvoicePdf';
+import type { CompanyContactInfo } from '@/lib/invoiceHelpers';
 import { useActiveBatch } from '@/context/BatchContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -41,7 +43,10 @@ import {
   Receipt,
   MapPin,
   FileText,
+  FileDown,
+  ShieldCheck,
   Sparkles,
+  Loader2,
 } from 'lucide-react';
 
 const PURCHASES_PAGE_SIZE = 10;
@@ -111,6 +116,9 @@ export default function PurchasesPage() {
 
   // View / Payment / Delete-Archive Modal
   const [viewing, setViewing] = useState<any>(null);
+  const [pdfChoicePurchase, setPdfChoicePurchase] = useState<any>(null);
+  const [pdfGenerating, setPdfGenerating] = useState<PurchaseInvoiceAudience | null>(null);
+  const [companyInfo, setCompanyInfo] = useState<CompanyContactInfo | null>(null);
   const [payModal, setPayModal] = useState<any>(null);
   const [payAmount, setPayAmount] = useState('');
   const [actionModal, setActionModal] = useState<{
@@ -129,14 +137,24 @@ export default function PurchasesPage() {
       if (search) params.search = search;
       if (statusFilter) params.paymentStatus = statusFilter;
       if (showArchived) params.includeArchived = true;
-      const [purRes, farmRes, batRes] = await Promise.all([
+      const [purRes, farmRes, batRes, setRes] = await Promise.all([
         api.get('/purchases', { params }),
         api.get('/farmers'),
         api.get('/inventory', { params: { openOnly: true } }).catch(() => ({ data: { data: [] } })),
+        api.get('/settings').catch(() => ({ data: { data: null } })),
       ]);
       setPurchases(purRes.data.data || []);
       setFarmers(farmRes.data.data || []);
       setOpenBatches(batRes.data?.data || []);
+      if (setRes.data?.data) {
+        setCompanyInfo({
+          businessName: setRes.data.data.businessName,
+          tagline: setRes.data.data.tagline,
+          address: setRes.data.data.address,
+          contactNumber: setRes.data.data.contactNumber,
+          email: setRes.data.data.email,
+        });
+      }
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -292,6 +310,12 @@ export default function PurchasesPage() {
   );
   const raasiMuttaiCount = muttaiRows.filter((r) => r.muttaiType === 'RAASI').length;
   const kurusuMuttaiCount = muttaiRows.filter((r) => r.muttaiType === 'KURUSU').length;
+  // Separate sequential muttai numbers per grade (Raasi: 1,2,3... | Kurusu: 1,2,3...)
+  let _raasiSeq = 0;
+  let _kurusuSeq = 0;
+  const gradeMuttaiNumbers = muttaiRows.map((r) =>
+    r.muttaiType === 'KURUSU' ? ++_kurusuSeq : ++_raasiSeq
+  );
   const raasiNetWeight = round2(
     muttaiRows.reduce(
       (sum, r, idx) =>
@@ -840,6 +864,15 @@ export default function PurchasesPage() {
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
+                            type="button"
+                            onClick={() => setPdfChoicePurchase(p)}
+                            className="p-2 rounded-xl bg-[#FFF9E8] text-[#075E54] border border-[#D6B36A]/60 hover:bg-[#075E54] hover:text-[#E5BD48] hover:scale-105 active:scale-95 transition-all"
+                            title="Download Purchase Invoice PDF (Farmer / Admin)"
+                            aria-label={`Download PDF for ${p.purchaseNumber}`}
+                          >
+                            <FileDown className="w-4 h-4" />
+                          </button>
+                          <button
                             onClick={() => openEdit(p)}
                             className="p-2 rounded-xl bg-[#F7F5EE] text-[#8E6C32] hover:bg-[#C5A46D] hover:text-white hover:scale-105 active:scale-95 transition-all"
                             title="Edit Purchase"
@@ -1109,6 +1142,8 @@ export default function PurchasesPage() {
                       const netVal = parsedNetWeights[globalIdx] || 0;
                       const isBadRow = grossVal > 0 && netVal <= 0;
                       const isRaasi = row.muttaiType === 'RAASI';
+                      const gradeNo = gradeMuttaiNumbers[globalIdx] ?? localIdx + 1;
+                      const gradeLabel = isRaasi ? t('purchases.raasi') : t('purchases.kurusu');
                       return (
                         <motion.tr
                           key={row.id}
@@ -1119,8 +1154,14 @@ export default function PurchasesPage() {
                           className="bg-white even:bg-[#F7F5EE]/45 hover:bg-[#E8EFE9]/55 transition-colors"
                         >
                           <td className="px-4 py-2">
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#E8EFE9] text-[#176B45] font-mono text-xs font-bold border border-[#176B45]/15">
-                              Muttai #{globalIdx + 1}
+                            <span
+                              className={`inline-flex items-center px-2.5 py-1 rounded-lg font-mono text-xs font-bold border whitespace-nowrap ${
+                                isRaasi
+                                  ? 'bg-[#E8EFE9] text-[#176B45] border-[#176B45]/15'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}
+                            >
+                              {gradeLabel} #{gradeNo}
                             </span>
                           </td>
                           <td className="px-3 py-2">
@@ -1181,7 +1222,7 @@ export default function PurchasesPage() {
                               disabled={muttaiRows.length <= 1}
                               onClick={() => handleRemoveMuttai(row.id)}
                               className="p-1.5 rounded-xl text-red-600 bg-red-50/70 hover:bg-red-600 hover:text-white hover:scale-105 active:scale-95 disabled:opacity-30 disabled:pointer-events-none transition-all duration-150"
-                              title={`Remove Muttai #${globalIdx + 1}`}
+                              title={`Remove ${gradeLabel} #${gradeNo}`}
                             >
                               <X className="w-4 h-4" />
                             </button>
@@ -1544,43 +1585,52 @@ export default function PurchasesPage() {
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto p-3 rounded-2xl bg-[#F7F5EE] border border-[#DFDCD0]">
-                  {viewing.muttaiItems.map((m: any) => {
-                    const gross = m.grossWeightKg > 0 ? m.grossWeightKg : m.weightKg;
-                    const net = m.netWeightKg > 0 ? m.netWeightKg : m.weightKg;
-                    const cloth = m.clothWeightKg ?? viewing.clothWeightPerMuttai ?? 0;
-                    const isKurusu = String(m.muttaiType || '').toUpperCase() === 'KURUSU';
-                    return (
-                      <div
-                        key={m.id || m.muttaiNo}
-                        className="flex flex-col px-3 py-2 rounded-xl bg-white border border-[#E4E7DF] text-xs shadow-sm"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono font-semibold text-[#176B45]">
-                            Muttai #{m.muttaiNo}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              isKurusu
-                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                : 'bg-emerald-50 text-[#176B45] border border-emerald-200'
-                            }`}
-                          >
-                            {isKurusu ? 'Kurusu' : 'Raasi'}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between mt-1">
-                          <span className="font-bold text-[#0B2B20] tabular-nums">
-                            {formatNumber(net)} {viewing.quantityUnit} net
-                          </span>
-                          {cloth > 0 && (
-                            <span className="text-[10px] text-[#6A7870] tabular-nums">
-                              {formatNumber(gross)} − {formatNumber(cloth)}
+                  {(() => {
+                    let viewRaasiSeq = 0;
+                    let viewKurusuSeq = 0;
+                    return viewing.muttaiItems.map((m: any) => {
+                      const gross = m.grossWeightKg > 0 ? m.grossWeightKg : m.weightKg;
+                      const net = m.netWeightKg > 0 ? m.netWeightKg : m.weightKg;
+                      const cloth = m.clothWeightKg ?? viewing.clothWeightPerMuttai ?? 0;
+                      const isKurusu = String(m.muttaiType || '').toUpperCase() === 'KURUSU';
+                      const gradeNo = isKurusu ? ++viewKurusuSeq : ++viewRaasiSeq;
+                      return (
+                        <div
+                          key={m.id || m.muttaiNo}
+                          className="flex flex-col px-3 py-2 rounded-xl bg-white border border-[#E4E7DF] text-xs shadow-sm"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`font-mono font-semibold ${
+                                isKurusu ? 'text-amber-800' : 'text-[#176B45]'
+                              }`}
+                            >
+                              {isKurusu ? t('purchases.kurusu') : t('purchases.raasi')} #{gradeNo}
                             </span>
-                          )}
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                isKurusu
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-emerald-50 text-[#176B45] border border-emerald-200'
+                              }`}
+                            >
+                              {isKurusu ? t('purchases.kurusu') : t('purchases.raasi')}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between mt-1">
+                            <span className="font-bold text-[#0B2B20] tabular-nums">
+                              {formatNumber(net)} {viewing.quantityUnit} net
+                            </span>
+                            {cloth > 0 && (
+                              <span className="text-[10px] text-[#6A7870] tabular-nums">
+                                {formatNumber(gross)} − {formatNumber(cloth)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             )}
@@ -1651,8 +1701,17 @@ export default function PurchasesPage() {
               </p>
             )}
 
-            {Math.max(0, (Number(viewing.purchaseAmount) || 0) - (Number(viewing.amountPaid) || 0)) > 0 && (
-              <div className="flex justify-end pt-3 border-t border-[#E4E7DF]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E4E7DF]">
+              <Button
+                type="button"
+                variant="gold"
+                onClick={() => setPdfChoicePurchase(viewing)}
+                className="hover:-translate-y-0.5 transition-all"
+              >
+                <FileDown className="w-4 h-4" />
+                {t('common.downloadPdf')} (தமிழ் / EN)
+              </Button>
+              {Math.max(0, (Number(viewing.purchaseAmount) || 0) - (Number(viewing.amountPaid) || 0)) > 0 && (
                 <Button
                   type="button"
                   onClick={() => openPayBalanceModal(viewing)}
@@ -1668,10 +1727,125 @@ export default function PurchasesPage() {
                   )}
                   )
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
+      </Modal>
+
+      {/* Choose Purchase Invoice PDF Copy Modal (Farmer vs Admin) */}
+      <Modal
+        isOpen={!!pdfChoicePurchase}
+        onClose={() => {
+          if (!pdfGenerating) setPdfChoicePurchase(null);
+        }}
+        title={`Download PDF Invoice — ${pdfChoicePurchase?.purchaseNumber || ''}`}
+        subtitle="Select copy type / நகல் வகையைத் தேர்ந்தெடுக்கவும் (Direct PDF Download • English + தமிழ்)"
+        variant="luxury3d"
+        headerIcon={<FileDown className="w-5 h-5" />}
+        size="md"
+      >
+        {pdfChoicePurchase && (() => {
+          const handleGenerateCopy = async (audience: PurchaseInvoiceAudience) => {
+            if (pdfGenerating) return;
+            setPdfGenerating(audience);
+            try {
+              const farmerObj = farmers.find((f) => f.id === pdfChoicePurchase.farmerId);
+              await downloadPurchaseInvoicePdf(
+                {
+                  ...pdfChoicePurchase,
+                  farmerPhone: pdfChoicePurchase.farmerPhone || farmerObj?.phone || '',
+                },
+                audience,
+                companyInfo
+              );
+              setPdfChoicePurchase(null);
+            } catch (err) {
+              setError(getErrorMessage(err));
+            } finally {
+              setPdfGenerating(null);
+            }
+          };
+
+          const isFarmerLoading = pdfGenerating === 'farmer';
+          const isAdminLoading = pdfGenerating === 'admin';
+          const isBusy = pdfGenerating !== null;
+
+          return (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-[#FFF9E8] border border-[#D6B36A]/65 text-xs text-[#17372D]">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span>
+                    <strong className="text-[#064E3B]">{pdfChoicePurchase.purchaseNumber}</strong> •{' '}
+                    {pdfChoicePurchase.farmerName}
+                  </span>
+                  <span className="text-[#78877F]">{formatDate(pdfChoicePurchase.purchaseDate)}</span>
+                </div>
+                <p className="mt-1 text-[#78877F]">
+                  Directly downloads an A4 PDF in both <strong>English &amp; தமிழ்</strong> with larger, readable text in the J&amp;V Agro cream, emerald &amp; gold design.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleGenerateCopy('farmer')}
+                  className="text-left p-4 rounded-2xl border-2 border-[#075E54]/25 bg-[#FFF9E8]/70 hover:bg-[#FFF9E8] hover:border-[#075E54] hover:shadow-[0_10px_22px_-8px_rgba(7,94,84,0.28)] transition-all group disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <div className="flex items-center gap-2.5 mb-2">
+                    <span className="w-9 h-9 rounded-xl bg-[#075E54] text-[#E5BD48] flex items-center justify-center shrink-0">
+                      {isFarmerLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
+                    </span>
+                    <div>
+                      <p className="font-bold text-[#064E3B] text-sm">
+                        {isFarmerLoading ? 'Downloading PDF...' : 'Farmer Copy'}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#075E54]">விவசாயி நகல்</p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#17372D] leading-relaxed">
+                    Shows Raasi &amp; Kurusu weights, cloth deduction, separate rates, leaf cost, paid amount, balance due &amp; status.
+                  </p>
+                  <p className="text-[10.5px] font-bold text-[#92400e] mt-2">
+                    Hides Truck Rent, Labour Cost, Other Expenses &amp; Overall Total Cost.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleGenerateCopy('admin')}
+                  className="text-left p-4 rounded-2xl border-2 border-[#E5BD48]/70 bg-gradient-to-br from-[#064E3B] to-[#052E24] text-white hover:border-[#E5BD48] hover:shadow-[0_10px_24px_-8px_rgba(5,46,36,0.45)] transition-all group disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <div className="flex items-center gap-2.5 mb-2">
+                    <span className="w-9 h-9 rounded-xl bg-[#E5BD48] text-[#052E24] flex items-center justify-center shrink-0">
+                      {isAdminLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                    </span>
+                    <div>
+                      <p className="font-bold text-white text-sm">
+                        {isAdminLoading ? 'Downloading PDF...' : 'Admin Copy'}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#E5BD48]">நிர்வாக நகல்</p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#e2f1ec] leading-relaxed">
+                    Complete internal record: Raasi &amp; Kurusu weights, leaf cost, paid amount, balance due &amp; status.
+                  </p>
+                  <p className="text-[10.5px] font-bold text-[#E5BD48] mt-2">
+                    Includes Truck Rent, Labour Cost, Other Expenses &amp; Overall Total Cost.
+                  </p>
+                </button>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-[#E4E7DF]">
+                <Button type="button" variant="secondary" disabled={isBusy} onClick={() => setPdfChoicePurchase(null)}>
+                  {t('common.cancel')}
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
 
       {/* Safe Delete / Archive Confirmation Modal */}
