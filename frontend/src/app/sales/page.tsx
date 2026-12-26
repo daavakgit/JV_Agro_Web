@@ -6,6 +6,7 @@ import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { downloadSaleInvoicePdf } from '@/lib/saleInvoicePdf';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -66,6 +67,7 @@ const formatMethodLabel = (method?: string) => {
 
 export default function SalesPage() {
   const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
+  const { t, tMethod } = useLanguage();
   const prefersReduced = useReducedMotion();
   const [sales, setSales] = useState<any[]>([]);
   const [openBatches, setOpenBatches] = useState<any[]>([]);
@@ -439,18 +441,18 @@ export default function SalesPage() {
         };
 
   return (
-    <AppLayout pageTitle="Sales & Invoicing" backdrop="luxury-ivory">
+    <AppLayout pageTitle={t('sales.pageTitle')} backdrop="luxury-ivory">
       <motion.div {...sectionAnim(0)}>
         <PageHeader
-          title="Muttai Tobacco Sales & Invoicing"
-          description="Weigh each muttai individually at the buyer's agreed per-KG rate, track payments, and generate printable invoices."
+          title={t('sales.title')}
+          description={t('sales.description')}
           actions={
             <Button
               onClick={openCreateModal}
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-4 py-2.5"
             >
               <Plus className="w-4 h-4 text-[#F6E6C6]" />
-              Create Sale Invoice
+              {t('sales.createInvoice')}
             </Button>
           }
         />
@@ -462,7 +464,7 @@ export default function SalesPage() {
       {/* 6 Sales Dashboard Cards */}
       <motion.div {...sectionAnim(0.05)} className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
         <StatCard
-          title="Sales Invoices"
+          title={t('sales.salesInvoices')}
           value={totalInvoices}
           numericValue={totalInvoices}
           formatter={(v) => formatNumber(Math.round(v))}
@@ -470,7 +472,7 @@ export default function SalesPage() {
           accent="dark"
         />
         <StatCard
-          title="Total Muttai Sold"
+          title={t('sales.totalMuttaiSold')}
           value={formatNumber(totalMuttaiSold)}
           numericValue={totalMuttaiSold}
           formatter={(v) => formatNumber(Math.round(v))}
@@ -478,15 +480,15 @@ export default function SalesPage() {
           accent="green"
         />
         <StatCard
-          title="Total KG Sold"
-          value={`${formatNumber(totalKgSold)} Kg`}
+          title={t('sales.totalKgSold')}
+          value={`${formatNumber(totalKgSold)} ${t('common.kg')}`}
           numericValue={totalKgSold}
-          formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
+          formatter={(v) => `${formatNumber(Math.round(v))} ${t('common.kg')}`}
           icon={Scale}
           accent="gold"
         />
         <StatCard
-          title="Total Sales Revenue"
+          title={t('sales.totalSalesRevenue')}
           value={formatCurrency(totalSalesRevenue)}
           numericValue={totalSalesRevenue}
           formatter={formatCurrency}
@@ -494,7 +496,7 @@ export default function SalesPage() {
           accent="dark"
         />
         <StatCard
-          title="Amount Received"
+          title={t('sales.amountReceived')}
           value={formatCurrency(totalAmountReceived)}
           numericValue={totalAmountReceived}
           formatter={formatCurrency}
@@ -502,7 +504,7 @@ export default function SalesPage() {
           accent="green"
         />
         <StatCard
-          title="Pending Receivables"
+          title={t('sales.pendingReceivables')}
           value={formatCurrency(totalReceivables)}
           numericValue={totalReceivables}
           formatter={formatCurrency}
@@ -527,33 +529,33 @@ export default function SalesPage() {
                     fetchData();
                   }
                 }}
-                placeholder="Search buyer / customer name..."
+                placeholder={t('sales.searchPlaceholder')}
                 className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/80 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
               />
             </div>
 
             <select
-              aria-label="Filter Payment Status"
+              aria-label={t('sales.paymentStatus')}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-medium focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200 cursor-pointer"
             >
-              <option value="">All Payment Status</option>
-              <option value="PAID">Paid</option>
-              <option value="PARTIAL">Partially Paid</option>
-              <option value="PENDING">Pending</option>
+              <option value="">{t('purchases.allPaymentStatus')}</option>
+              <option value="PAID">{t('common.paid')}</option>
+              <option value="PARTIAL">{t('sales.partiallyPaid')}</option>
+              <option value="PENDING">{t('common.pending')}</option>
             </select>
 
             <input
               type="date"
-              aria-label="Start Date"
+              aria-label={t('common.startDate')}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
             />
             <input
               type="date"
-              aria-label="End Date"
+              aria-label={t('common.endDate')}
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
@@ -567,11 +569,11 @@ export default function SalesPage() {
               }}
               className="px-5 py-2.5 font-semibold border-[#DFDCD0] hover:border-[#176B45]/40 hover:bg-[#E8EFE9]/60 hover:text-[#0B2B20]"
             >
-              Filter
+              {t('common.filter')}
             </Button>
 
             {(search || statusFilter || startDate || endDate) && (
-              <Button variant="ghost" onClick={handleResetFilters} title="Reset Filters">
+              <Button variant="ghost" onClick={handleResetFilters} title={t('common.reset')}>
                 <RotateCcw className="w-4 h-4" />
               </Button>
             )}
@@ -583,17 +585,17 @@ export default function SalesPage() {
       <motion.div {...sectionAnim(0.15)}>
         <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] bg-white shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
           {loading ? (
-            <LoadingState message="Loading muttai sales invoices..." />
+            <LoadingState message={t('sales.loadingSales')} />
           ) : sales.length === 0 ? (
             <EmptyState
-              title="No sales invoices yet"
-              description="Click Create Sale Invoice to weigh muttai bundles, set the agreed per-KG rate, and finalize the sale."
+              title={t('sales.noSales')}
+              description={t('sales.noSalesDesc')}
               action={
                 <Button
                   onClick={openCreateModal}
                   className="bg-gradient-to-r from-[#176B45] to-[#0B2B20]"
                 >
-                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> Create Sale Invoice
+                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> {t('sales.createInvoice')}
                 </Button>
               }
             />
@@ -603,16 +605,16 @@ export default function SalesPage() {
                 <table className="w-full text-sm border-collapse">
                   <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                     <tr>
-                      <th className="text-left px-4 py-4 font-semibold">Invoice #</th>
-                      <th className="text-left px-4 py-4 font-semibold">Date</th>
-                      <th className="text-left px-4 py-4 font-semibold">Buyer</th>
-                      <th className="text-center px-4 py-4 font-semibold">Muttai</th>
-                      <th className="text-right px-4 py-4 font-semibold">Total Weight</th>
-                      <th className="text-right px-4 py-4 font-semibold">Rate / KG</th>
-                      <th className="text-right px-4 py-4 font-semibold">Total Amount</th>
-                      <th className="text-right px-4 py-4 font-semibold">Received / Due</th>
-                      <th className="text-center px-4 py-4 font-semibold">Status</th>
-                      <th className="text-center px-4 py-4 font-semibold">Actions</th>
+                      <th className="text-left px-4 py-4 font-semibold">{t('sales.invoiceNo')}</th>
+                      <th className="text-left px-4 py-4 font-semibold">{t('common.date')}</th>
+                      <th className="text-left px-4 py-4 font-semibold">{t('sales.buyer')}</th>
+                      <th className="text-center px-4 py-4 font-semibold">{t('sales.muttai')}</th>
+                      <th className="text-right px-4 py-4 font-semibold">{t('sales.totalWeight')}</th>
+                      <th className="text-right px-4 py-4 font-semibold">{t('sales.ratePerKg')}</th>
+                      <th className="text-right px-4 py-4 font-semibold">{t('sales.totalAmount')}</th>
+                      <th className="text-right px-4 py-4 font-semibold">{t('sales.receivedDue')}</th>
+                      <th className="text-center px-4 py-4 font-semibold">{t('common.status')}</th>
+                      <th className="text-center px-4 py-4 font-semibold">{t('common.actions')}</th>
                     </tr>
                   </thead>
                   <tbody
@@ -696,17 +698,17 @@ export default function SalesPage() {
                                 className="hover:scale-[1.02] hover:-translate-y-0.5"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                View Invoice
+                                {t('common.viewInvoice')}
                               </Button>
                               {Number(s.balanceDue) > 0 && (
                                 <Button
                                   size="sm"
                                   variant="gold"
                                   onClick={() => openRecordPaymentModal(s)}
-                                  title="Record Customer Payment"
+                                  title={t('sales.recordCustomerPayment')}
                                   className="hover:scale-[1.02] hover:-translate-y-0.5"
                                 >
-                                  Pay
+                                  {t('common.pay')}
                                 </Button>
                               )}
                               <button
@@ -744,8 +746,8 @@ export default function SalesPage() {
       <Modal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
-        title="Create Muttai Sale Invoice"
-        subtitle="Enter buyer details, agreed price per KG, and individual muttai weights."
+        title={t('sales.createModalTitle')}
+        subtitle={t('sales.createModalSubtitle')}
         size="xl"
         variant="luxury3d"
         headerIcon={<Package className="w-5 h-5" />}
@@ -757,16 +759,16 @@ export default function SalesPage() {
 
           {/* Shared Batch Source Selection */}
           <Select
-            label="Shared Tobacco Batch (Deducts from Inventory & Links Sales History)"
+            label={t('sales.sharedBatch')}
             value={form.batchId}
             onChange={(e) => setForm({ ...form, batchId: e.target.value })}
             options={[
-              { value: '', label: '-- Unlinked Wholesale Sale (No Batch Stock Deduction) --' },
+              { value: '', label: t('sales.unlinkedSale') },
               ...openBatches
                 .filter((b) => Number(b.currentQuantity) > 0)
                 .map((b) => ({
                   value: b.id,
-                  label: `${b.batchNumber} — ${b.farmerName} (${formatNumber(b.currentQuantity)} ${b.quantityUnit} available)`,
+                  label: `${b.batchNumber} — ${b.farmerName} (${formatNumber(b.currentQuantity)} ${b.quantityUnit})`,
                 })),
             ]}
           />
@@ -779,7 +781,7 @@ export default function SalesPage() {
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
           >
             <Input
-              label="Buyer / Customer Name"
+              label={t('sales.buyerName')}
               leftIcon={User}
               required
               value={form.customerName}
@@ -787,14 +789,14 @@ export default function SalesPage() {
               placeholder="e.g. Ravi Traders"
             />
             <Input
-              label="Buyer Phone Number (Optional)"
+              label={t('sales.buyerPhone')}
               leftIcon={Phone}
               value={form.customerPhone}
               onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
               placeholder="+91 ..."
             />
             <Input
-              label="Sale Date"
+              label={t('sales.saleDate')}
               leftIcon={Calendar}
               type="date"
               required
@@ -802,7 +804,7 @@ export default function SalesPage() {
               onChange={(e) => setForm({ ...form, saleDate: e.target.value })}
             />
             <Input
-              label="Agreed Price Per KG (₹)"
+              label={t('sales.agreedPricePerKg')}
               leftIcon={IndianRupee}
               type="number"
               step="0.01"
@@ -825,10 +827,10 @@ export default function SalesPage() {
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <Scale className="w-4 h-4 text-[#C5A46D]" />
-                  Muttai Weight Details
+                  {t('sales.muttaiWeightDetails')}
                 </h3>
                 <p className="text-xs text-[#E8EFE9]/75 mt-0.5">
-                  Enter gross scale weight (KG) per muttai. Deducts {clothWeightPerMuttai} KG cloth tare from each muttai. Press Enter or click + Add Muttai.
+                  {t('sales.muttaiWeightHint', { cloth: clothWeightPerMuttai })}
                 </p>
               </div>
               <Button
@@ -839,28 +841,28 @@ export default function SalesPage() {
                 className="shadow-[0_6px_16px_-4px_rgba(197,164,109,0.45)] hover:-translate-y-0.5 px-3.5 py-2"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add Muttai
+                {t('sales.addMuttai')}
               </Button>
             </div>
 
             <div className="px-5 py-2.5 bg-[#FAF9F5] border-b border-[#EAECE6] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-1.5 text-[#5C6B62]">
-                <span className="font-bold text-[#0B2B20]">Cloth Weight Per Muttai (KG):</span>
-                <span>(Deducted separately from each muttai)</span>
+                <span className="font-bold text-[#0B2B20]">{t('sales.clothPerMuttai')}</span>
+                <span>{t('sales.deductedSeparately')}</span>
               </div>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   step="0.1"
                   min="0"
-                  aria-label="Cloth Weight Per Muttai (KG)"
+                  aria-label={t('sales.clothPerMuttai')}
                   value={form.clothWeightPerMuttai}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, clothWeightPerMuttai: e.target.value }))
                   }
                   className="w-20 px-2.5 py-1.5 text-center text-sm font-bold bg-white border border-[#DFDCD0] rounded-lg text-[#0B2B20] tabular-nums focus:outline-none focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15"
                 />
-                <span className="text-[#6A7870] font-medium">KG / muttai</span>
+                <span className="text-[#6A7870] font-medium">KG / {t('common.muttai')}</span>
               </div>
             </div>
 
@@ -868,13 +870,13 @@ export default function SalesPage() {
               <table className="w-full text-sm border-collapse">
                 <thead className="bg-[#F7F5EE] text-[11px] uppercase tracking-wider text-[#5C6B62] border-b border-[#E4E7DF] sticky top-0 z-10">
                   <tr>
-                    <th className="text-left px-4 py-3 w-28 font-semibold">Muttai No.</th>
-                    <th className="text-left px-4 py-3 font-semibold">Gross Weight (KG)</th>
-                    <th className="text-right px-4 py-3 font-semibold">Cloth Deduction (KG)</th>
-                    <th className="text-right px-4 py-3 font-semibold">Net Weight (KG)</th>
-                    <th className="text-right px-4 py-3 font-semibold">Rate Per KG</th>
-                    <th className="text-right px-4 py-3 font-semibold">Amount</th>
-                    <th className="text-center px-3 py-3 w-16 font-semibold">Remove</th>
+                    <th className="text-left px-4 py-3 w-28 font-semibold">{t('sales.muttaiNo')}</th>
+                    <th className="text-left px-4 py-3 font-semibold">{t('sales.grossKg')}</th>
+                    <th className="text-right px-4 py-3 font-semibold">{t('sales.clothKg')}</th>
+                    <th className="text-right px-4 py-3 font-semibold">{t('sales.netKg')}</th>
+                    <th className="text-right px-4 py-3 font-semibold">{t('sales.ratePerKg')}</th>
+                    <th className="text-right px-4 py-3 font-semibold">{t('common.amount')}</th>
+                    <th className="text-center px-3 py-3 w-16 font-semibold">{t('sales.remove')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAECE6] bg-white">
@@ -981,7 +983,7 @@ export default function SalesPage() {
             />
             <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
-                Total Muttai Count
+                {t('sales.totalMuttaiCount')}
               </p>
               <p className="text-lg font-bold text-white mt-1 tabular-nums">
                 {totalMuttaiCount}
@@ -989,7 +991,7 @@ export default function SalesPage() {
             </div>
             <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
-                Total Gross Weight
+                {t('sales.totalGrossWeight')}
               </p>
               <p className="text-lg font-bold text-white mt-1 tabular-nums">
                 {formatNumber(totalGrossWeight)} KG
@@ -997,7 +999,7 @@ export default function SalesPage() {
             </div>
             <div className="relative z-10 p-3 rounded-xl bg-amber-500/15 border border-amber-300/35">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-amber-200">
-                Total Cloth Deduction
+                {t('sales.totalClothDeduction')}
               </p>
               <p className="text-lg font-bold text-amber-200 mt-1 tabular-nums">
                 -{formatNumber(totalClothDeduction)} KG
@@ -1008,7 +1010,7 @@ export default function SalesPage() {
             </div>
             <div className="relative z-10 p-3 rounded-xl bg-emerald-400/15 border border-emerald-300/35">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-emerald-100">
-                Total Net Weight Sold
+                {t('sales.totalNetWeightSold')}
               </p>
               <p className="text-lg font-extrabold text-white mt-1 tabular-nums">
                 {formatNumber(totalNetWeightSold)} KG
@@ -1016,7 +1018,7 @@ export default function SalesPage() {
             </div>
             <div className="relative z-10 p-3 rounded-xl bg-white/[0.08] border border-white/10">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#E8EFE9]/75">
-                Agreed Rate Per KG
+                {t('sales.agreedRatePerKg')}
               </p>
               <p className="text-lg font-bold text-white mt-1 tabular-nums">
                 {formatCurrency(ratePerKg)}
@@ -1025,7 +1027,7 @@ export default function SalesPage() {
             <div className="relative z-10 p-3 rounded-xl bg-[#C5A46D]/20 border border-[#C5A46D]/45 shadow-inner">
               <p className="text-[10px] uppercase font-semibold tracking-wider text-[#F6E6C6] flex items-center gap-1">
                 <Sparkles className="w-3 h-3 text-[#C5A46D]" />
-                Total Sales Income
+                {t('sales.totalSalesIncome')}
               </p>
               <p className="text-lg sm:text-xl font-extrabold text-[#F6E6C6] mt-0.5 tabular-nums">
                 {formatCurrency(totalSalesIncome)}
@@ -1043,26 +1045,26 @@ export default function SalesPage() {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-[#C5A46D]" />
               <h4 className="text-xs font-bold uppercase tracking-[0.08em] text-[#0B2B20]">
-                Payment Tracking
+                {t('sales.paymentTracking')}
               </h4>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <Select
-                label="Payment Status"
+                label={t('sales.paymentStatus')}
                 value={form.paymentStatus}
                 onChange={(e) =>
                   handlePaymentStatusChange(e.target.value as 'PAID' | 'PARTIAL' | 'PENDING')
                 }
                 options={[
-                  { value: 'PAID', label: 'Paid (Full)' },
-                  { value: 'PARTIAL', label: 'Partially Paid' },
-                  { value: 'PENDING', label: 'Pending (Pay Later)' },
+                  { value: 'PAID', label: t('sales.paidFull') },
+                  { value: 'PARTIAL', label: t('sales.partiallyPaid') },
+                  { value: 'PENDING', label: t('sales.pendingLater') },
                 ]}
               />
 
               <Input
-                label="Amount Received (₹)"
+                label={t('sales.amountReceivedLabel')}
                 leftIcon={IndianRupee}
                 type="number"
                 step="0.01"
@@ -1080,20 +1082,20 @@ export default function SalesPage() {
               />
 
               <Select
-                label="Payment Method"
+                label={t('salaries.paymentMethod')}
                 value={form.paymentMethod}
                 onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
                 options={[
-                  { value: 'CASH', label: 'Cash' },
-                  { value: 'UPI', label: 'UPI' },
-                  { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
+                  { value: 'CASH', label: t('common.cash') },
+                  { value: 'UPI', label: t('common.upi') },
+                  { value: 'BANK_TRANSFER', label: t('common.bankTransfer') },
                 ]}
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
               <div className="px-4 py-3 rounded-xl bg-white border border-[#E2E4DC] flex items-center justify-between text-sm shadow-sm">
-                <span className="text-[#5C6B62] font-medium">Remaining Receivable Balance:</span>
+                <span className="text-[#5C6B62] font-medium">{t('sales.remainingReceivable')}</span>
                 <strong
                   className={
                     remainingBalance > 0
@@ -1105,11 +1107,11 @@ export default function SalesPage() {
                 </strong>
               </div>
               <Input
-                label="Dispatch / Notes (Optional)"
+                label={t('sales.dispatchNotes')}
                 leftIcon={FileText}
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="Vehicle #, delivery notes..."
+                placeholder={t('common.notes')}
               />
             </div>
           </motion.div>
@@ -1121,7 +1123,7 @@ export default function SalesPage() {
               onClick={() => setFormOpen(false)}
               className="bg-[#F7F5EE] text-[#26342D] border border-[#C5A46D]/45 hover:bg-[#EFECE0] hover:border-[#C5A46D]/75 hover:-translate-y-0.5 px-5 py-2.5 shadow-sm"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
@@ -1129,7 +1131,7 @@ export default function SalesPage() {
               disabled={hasInvalidMuttai || ratePerKg <= 0}
               className="bg-gradient-to-r from-[#176B45] via-[#135A39] to-[#0B2B20] border border-[#C5A46D]/45 text-white hover:from-[#125537] hover:to-[#081F17] hover:scale-[1.02] hover:-translate-y-0.5 shadow-[0_10px_24px_-6px_rgba(23,107,69,0.52)] hover:shadow-[0_14px_30px_-6px_rgba(197,164,109,0.38)] px-6 py-2.5"
             >
-              Confirm Sale &amp; Generate Invoice
+              {t('sales.confirmAndGenerate')}
             </Button>
           </div>
         </form>
@@ -1139,7 +1141,7 @@ export default function SalesPage() {
       <Modal
         isOpen={!!payModalSale}
         onClose={() => setPayModalSale(null)}
-        title="Record Customer Payment"
+        title={t('sales.recordCustomerPayment')}
         subtitle={
           payModalSale ? `${payModalSale.invoiceNumber} — ${payModalSale.customerName}` : ''
         }
@@ -1154,19 +1156,19 @@ export default function SalesPage() {
             )}
             <div className="p-4 rounded-xl bg-[#F7F5EE] border border-[#DFDCD0] space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-[#6A7870]">Total Invoice Amount:</span>
+                <span className="text-[#6A7870]">{t('sales.totalAmount')}:</span>
                 <strong className="tabular-nums text-[#0B2B20]">
                   {formatCurrency(payModalSale.totalSaleAmount)}
                 </strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6A7870]">Already Received:</span>
+                <span className="text-[#6A7870]">{t('sales.amountReceived')}:</span>
                 <strong className="text-[#176B45] tabular-nums">
                   {formatCurrency(payModalSale.amountPaid)}
                 </strong>
               </div>
               <div className="flex justify-between pt-2 border-t border-[#DFDCD0]">
-                <span className="font-semibold text-[#0B2B20]">Remaining Receivable:</span>
+                <span className="font-semibold text-[#0B2B20]">{t('sales.remainingReceivable')}</span>
                 <strong className="text-red-700 tabular-nums">
                   {formatCurrency(payModalSale.balanceDue)}
                 </strong>
@@ -1174,7 +1176,7 @@ export default function SalesPage() {
             </div>
 
             <Input
-              label="Amount Received Now (₹)"
+              label={t('sales.amountReceivedLabel')}
               leftIcon={IndianRupee}
               type="number"
               step="0.01"
@@ -1186,22 +1188,22 @@ export default function SalesPage() {
             />
 
             <Select
-              label="Payment Method"
+              label={t('salaries.paymentMethod')}
               value={payMethod}
               onChange={(e) => setPayMethod(e.target.value)}
               options={[
-                { value: 'CASH', label: 'Cash' },
-                { value: 'UPI', label: 'UPI' },
-                { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
+                { value: 'CASH', label: t('common.cash') },
+                { value: 'UPI', label: t('common.upi') },
+                { value: 'BANK_TRANSFER', label: t('common.bankTransfer') },
               ]}
             />
 
             <Input
-              label="Notes (Optional)"
+              label={t('common.notes')}
               leftIcon={FileText}
               value={payNotes}
               onChange={(e) => setPayNotes(e.target.value)}
-              placeholder="Reference #, cheque or UPI note..."
+              placeholder={t('common.notes')}
             />
 
             <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25">
@@ -1211,14 +1213,14 @@ export default function SalesPage() {
                 onClick={() => setPayModalSale(null)}
                 className="bg-[#F7F5EE] border border-[#C5A46D]/45"
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button
                 type="submit"
                 loading={paySubmitting}
                 className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
               >
-                Save Payment
+                {t('sales.savePayment')}
               </Button>
             </div>
           </form>
@@ -1229,7 +1231,7 @@ export default function SalesPage() {
       <Modal
         isOpen={!!invoice}
         onClose={() => setInvoice(null)}
-        title="Muttai Tobacco Sales Invoice"
+        title={t('sales.invoiceModalTitle')}
         subtitle={invoice?.invoiceNumber}
         size="lg"
         variant="luxury3d"
@@ -1239,16 +1241,16 @@ export default function SalesPage() {
           <div className="space-y-5 print-container">
             <div className="flex justify-between items-start border-b border-[#DFDCD0] pb-4">
               <div>
-                <h2 className="text-xl font-bold text-[#0B2B20]">J&amp;V AGRO INDUSTRIES</h2>
+                <h2 className="text-xl font-bold text-[#0B2B20]">{t('brand.name')}</h2>
                 <p className="text-xs text-[#C5A46D] font-semibold uppercase tracking-widest">
-                  Rooted in Tradition. Built on Trust.
+                  {t('brand.tagline')}
                 </p>
                 <p className="text-xs text-[#6A7870] mt-1">
-                  Wholesale Tobacco Sales &amp; Muttai Invoice
+                  {t('sales.invoiceSubtitle')}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xs uppercase font-bold text-[#6A7870]">Invoice #</p>
+                <p className="text-xs uppercase font-bold text-[#6A7870]">{t('sales.invoiceNo')}</p>
                 <p className="font-mono font-bold text-[#176B45] text-base">
                   {invoice.invoiceNumber}
                 </p>
@@ -1258,20 +1260,20 @@ export default function SalesPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#F7F5EE] p-4 rounded-xl border border-[#DFDCD0] text-xs">
               <div>
-                <p className="text-[#6A7870] uppercase font-semibold mb-1">Buyer Details</p>
+                <p className="text-[#6A7870] uppercase font-semibold mb-1">{t('sales.buyerDetails')}</p>
                 <p className="text-sm font-bold text-[#0B2B20]">{invoice.customerName}</p>
                 {invoice.customerPhone && <p className="text-[#6A7870]">{invoice.customerPhone}</p>}
               </div>
               <div className="sm:text-right">
-                <p className="text-[#6A7870] uppercase font-semibold mb-1">Sale Rate &amp; Method</p>
+                <p className="text-[#6A7870] uppercase font-semibold mb-1">{t('sales.saleRateMethod')}</p>
                 {invoice.batchNumber && invoice.batchNumber !== '-' && (
                   <p className="font-mono font-bold text-[#176B45]">{invoice.batchNumber}</p>
                 )}
                 <p className="text-[#0B2B20] font-semibold">
-                  Rate Per KG: {formatCurrency(invoice.ratePerUnit)}/Kg
+                  {t('sales.ratePerKg')}: {formatCurrency(invoice.ratePerUnit)}/Kg
                 </p>
                 <p className="text-[#6A7870]">
-                  Payment: {formatMethodLabel(invoice.paymentMethod)}
+                  {tMethod(invoice.paymentMethod)}
                 </p>
               </div>
             </div>
@@ -1408,7 +1410,7 @@ export default function SalesPage() {
                 onClick={() => setInvoice(null)}
                 className="bg-[#F7F5EE] border border-[#C5A46D]/45"
               >
-                Close
+                {t('common.close')}
               </Button>
               <Button
                 type="button"
@@ -1417,7 +1419,7 @@ export default function SalesPage() {
                 className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
               >
                 <FileDown className="w-4 h-4 text-[#F6E6C6]" />
-                Download PDF
+                {t('common.downloadPdf')}
               </Button>
             </div>
           </div>

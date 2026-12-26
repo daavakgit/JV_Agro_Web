@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   WorkerCard,
   WorkerPageHeading,
@@ -18,6 +19,7 @@ import { Wallet, IndianRupee, HandCoins, Printer } from 'lucide-react';
 const SAL_PAGE_SIZE = 10;
 
 export default function WorkerSalariesPage() {
+  const { t, tMethod, tStatus, tStage } = useLanguage();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -59,17 +61,17 @@ export default function WorkerSalariesPage() {
   );
 
   return (
-    <WorkerLayout pageTitle="My Salary">
+    <WorkerLayout pageTitle={t('nav.workerSalary')}>
       <WorkerPageHeading
-        title="My Weekly Salary History"
-        description="View your weekly salary statements, advance deductions, and print official J&V Agro salary receipts."
+        title={t('workerPortal.salaryHistoryTitle')}
+        description={t('workerPortal.salaryHistoryDesc')}
       />
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <WorkerKpiCard
-          title="Total Gross Salary"
+          title={t('workerPortal.totalGrossSalary')}
           value={formatCurrency(summary.totalGrossEarned || 0)}
           numericValue={Number(summary.totalGrossEarned) || 0}
           formatter={formatCurrency}
@@ -78,7 +80,7 @@ export default function WorkerSalariesPage() {
           delay={0.05}
         />
         <WorkerKpiCard
-          title="Total Amount Paid"
+          title={t('workerPortal.totalAmountPaid')}
           value={formatCurrency(summary.totalAmountPaid || 0)}
           numericValue={Number(summary.totalAmountPaid) || 0}
           formatter={formatCurrency}
@@ -87,7 +89,7 @@ export default function WorkerSalariesPage() {
           delay={0.1}
         />
         <WorkerKpiCard
-          title="Advance Deducted"
+          title={t('workerPortal.advanceDeducted')}
           value={formatCurrency(summary.totalAdvanceDeducted || 0)}
           numericValue={Number(summary.totalAdvanceDeducted) || 0}
           formatter={formatCurrency}
@@ -96,7 +98,7 @@ export default function WorkerSalariesPage() {
           delay={0.15}
         />
         <WorkerKpiCard
-          title="Current Advance Balance"
+          title={t('workerPortal.currentAdvanceBalance')}
           value={formatCurrency(summary.currentOutstandingAdvance || 0)}
           numericValue={Number(summary.currentOutstandingAdvance) || 0}
           formatter={formatCurrency}
@@ -111,8 +113,8 @@ export default function WorkerSalariesPage() {
           <WorkerTableSkeleton rows={5} />
         ) : salaries.length === 0 ? (
           <WorkerEmptyState
-            title="No salary slips yet"
-            description="Your weekly salary statements will appear here once finalized by the Managing Director."
+            title={t('workerPortal.noSalarySlipsYet')}
+            description={t('workerPortal.noSalarySlipsDesc')}
           />
         ) : (
           <>
@@ -120,15 +122,15 @@ export default function WorkerSalariesPage() {
               <table className="w-full text-[13.5px]">
                 <thead className="bg-[#171A18] text-[10.5px] uppercase tracking-[0.14em] text-[#D8C29A] border-b border-[#B08D57]/60">
                   <tr>
-                    <th className="text-left px-4 py-3.5 font-semibold">Salary Week</th>
-                    <th className="text-left px-4 py-3.5 font-semibold">Slip #</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Gross Salary</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Advance Deducted</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Net Salary</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Amount Paid</th>
-                    <th className="text-right px-4 py-3.5 font-semibold">Remaining Salary</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Payment Status</th>
-                    <th className="text-center px-4 py-3.5 font-semibold">Receipt</th>
+                    <th className="text-left px-4 py-3.5 font-semibold">{t('workerPortal.salaryWeek')}</th>
+                    <th className="text-left px-4 py-3.5 font-semibold">{t('workerPortal.slipNo')}</th>
+                    <th className="text-right px-4 py-3.5 font-semibold">{t('workerPortal.grossSalary')}</th>
+                    <th className="text-right px-4 py-3.5 font-semibold">{t('workerPortal.advanceDeducted')}</th>
+                    <th className="text-right px-4 py-3.5 font-semibold">{t('workerPortal.netSalary')}</th>
+                    <th className="text-right px-4 py-3.5 font-semibold">{t('workerPortal.amountPaid')}</th>
+                    <th className="text-right px-4 py-3.5 font-semibold">{t('workerPortal.remainingSalary')}</th>
+                    <th className="text-center px-4 py-3.5 font-semibold">{t('workerPortal.salaryStatus')}</th>
+                    <th className="text-center px-4 py-3.5 font-semibold">{t('common.receipt')}</th>
                   </tr>
                 </thead>
                 <tbody
@@ -174,7 +176,7 @@ export default function WorkerSalariesPage() {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#D8C29A] bg-[#FFFEFA] text-[#242923] hover:bg-[#171A18] hover:text-[#F5F3ED] hover:border-[#171A18] transition-colors duration-250 whitespace-nowrap"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          View / Print
+                          {t('common.viewPrint')}
                         </button>
                       </td>
                     </tr>
@@ -200,7 +202,7 @@ export default function WorkerSalariesPage() {
       <Modal
         isOpen={!!receipt}
         onClose={() => setReceipt(null)}
-        title="Weekly Salary Receipt"
+        title={t('workerPortal.myWeeklySalaryReceipt')}
         subtitle={receipt?.salaryNumber}
         size="md"
         variant="worker"
@@ -210,18 +212,18 @@ export default function WorkerSalariesPage() {
           <div className="space-y-4 print-container">
             <div className="text-center border-b border-[#E8E3D9] pb-3.5">
               <h2 className="text-lg font-semibold tracking-[0.06em] text-[#242923] uppercase">
-                J&amp;V Agro Industries
+                {t('brand.name')}
               </h2>
               <p className="text-[10.5px] text-[#B08D57] font-medium uppercase tracking-[0.22em] mt-0.5">
-                Rooted in Tradition. Built on Trust.
+                {t('brand.tagline')}
               </p>
-              <p className="text-xs text-[#85877F] mt-1">Official Worker Salary Receipt</p>
+              <p className="text-xs text-[#85877F] mt-1">{t('workerPortal.officialSalaryReceipt')}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs bg-[#F5F3ED] p-4 rounded-xl border border-[#E8E3D9]">
               <div>
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Receipt #
+                  {t('workerPortal.receiptNo')}
                 </span>
                 <strong className="font-mono text-[#B08D57] mt-0.5 block">
                   {receipt.salaryNumber}
@@ -229,7 +231,7 @@ export default function WorkerSalariesPage() {
               </div>
               <div className="text-right">
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Payment Date
+                  {t('workerPortal.paymentDate')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">
                   {formatDate(receipt.paymentDate || receipt.createdAt)}
@@ -237,67 +239,67 @@ export default function WorkerSalariesPage() {
               </div>
               <div>
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Worker Name
+                  {t('workerPortal.workerName')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">{receipt.workerName}</strong>
               </div>
               <div className="text-right">
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Salary Week
+                  {t('workerPortal.salaryWeek')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">{receipt.periodLabel}</strong>
               </div>
               <div>
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Payment Method
+                  {t('workerPortal.paymentMethod')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">
-                  {receipt.paymentMethod || 'CASH'}
+                  {tMethod(receipt.paymentMethod || 'CASH')}
                 </strong>
               </div>
               <div className="text-right">
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Status
+                  {t('common.status')}
                 </span>
-                <strong className="text-[#B08D57] mt-0.5 block">{receipt.paymentStatus}</strong>
+                <strong className="text-[#B08D57] mt-0.5 block">{tStatus(receipt.paymentStatus)}</strong>
               </div>
             </div>
 
             <div className="border border-[#E8E3D9] rounded-xl overflow-hidden text-sm bg-[#FFFEFA]">
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4]">
-                <span className="text-[#85877F]">Gross Salary</span>
+                <span className="text-[#85877F]">{t('workerPortal.grossSalary')}</span>
                 <strong className="text-[#242923] tabular-nums">
                   {formatCurrency(receipt.grossSalary)}
                 </strong>
               </div>
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4]">
-                <span className="text-[#85877F]">Total Advance</span>
+                <span className="text-[#85877F]">{t('workerPortal.totalAdvance')}</span>
                 <strong className="text-[#242923] tabular-nums">
                   {formatCurrency(receipt.totalAdvance)}
                 </strong>
               </div>
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4] text-[#8F6532]">
-                <span>Advance Deduction</span>
+                <span>{t('workerPortal.advanceDeduction')}</span>
                 <strong className="tabular-nums">-{formatCurrency(receipt.advanceDeduction)}</strong>
               </div>
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4] font-medium text-[#242923]">
-                <span>Net Salary</span>
+                <span>{t('workerPortal.netSalary')}</span>
                 <strong className="tabular-nums">{formatCurrency(receipt.netSalary)}</strong>
               </div>
               <div className="flex justify-between px-4 py-3 bg-[#171A18] font-semibold text-[#F5F3ED] border-b border-[#2B302C]">
-                <span>Amount Paid</span>
+                <span>{t('workerPortal.amountPaid')}</span>
                 <span className="text-[#D8C29A] tabular-nums">
                   {formatCurrency(receipt.amountPaid)}
                 </span>
               </div>
               {Number(receipt.remainingSalary) > 0 && (
                 <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4] text-[#8F6532]">
-                  <span>Remaining Salary</span>
+                  <span>{t('workerPortal.remainingSalary')}</span>
                   <strong className="tabular-nums">{formatCurrency(receipt.remainingSalary)}</strong>
                 </div>
               )}
               <div className="flex justify-between px-4 py-2.5 text-[#7C4A22]">
-                <span>Remaining Advance Balance</span>
+                <span>{t('workerPortal.remainingAdvanceBalance')}</span>
                 <strong className="tabular-nums">{formatCurrency(receipt.outstandingAdvance)}</strong>
               </div>
             </div>
@@ -305,23 +307,23 @@ export default function WorkerSalariesPage() {
             {Array.isArray(receipt.workLogs) && receipt.workLogs.length > 0 && (
               <div>
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#85877F] mb-1.5">
-                  Included Work Records ({receipt.workLogs.length})
+                  {t('workerPortal.includedWorkRecords', { count: receipt.workLogs.length })}
                 </p>
                 <div className="border border-[#E8E3D9] rounded-xl overflow-hidden bg-[#FFFEFA]">
                   <table className="w-full text-xs">
                     <thead className="bg-[#171A18] text-[#D8C29A]">
                       <tr>
-                        <th className="text-left px-3 py-2">Date</th>
-                        <th className="text-left px-3 py-2">Work</th>
-                        <th className="text-right px-3 py-2">Units</th>
-                        <th className="text-right px-3 py-2">Earned</th>
+                        <th className="text-left px-3 py-2">{t('common.date')}</th>
+                        <th className="text-left px-3 py-2">{t('workerPortal.processingWorkType')}</th>
+                        <th className="text-right px-3 py-2">{t('workerPortal.unitsDaysWorked')}</th>
+                        <th className="text-right px-3 py-2">{t('workerPortal.earnedAmount')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EFECE4]">
                       {receipt.workLogs.map((l: any) => (
                         <tr key={l.id}>
                           <td className="px-3 py-2 text-[#85877F]">{formatDate(l.date)}</td>
-                          <td className="px-3 py-2 text-[#242923]">{l.workType}</td>
+                          <td className="px-3 py-2 text-[#242923]">{tStage(l.workType)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{l.unitsCount}</td>
                           <td className="px-3 py-2 text-right font-semibold text-[#242923] tabular-nums">
                             {formatCurrency(l.totalEarnings)}
@@ -340,7 +342,7 @@ export default function WorkerSalariesPage() {
                 onClick={() => setReceipt(null)}
                 className="px-4 py-2 rounded-xl text-[13px] font-medium bg-[#F5F3ED] border border-[#E8E3D9] hover:border-[#D8C29A] text-[#242923] transition-colors"
               >
-                Done
+                {t('common.done')}
               </button>
               <button
                 type="button"
@@ -348,7 +350,7 @@ export default function WorkerSalariesPage() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-medium bg-[#171A18] text-[#F5F3ED] hover:bg-[#242923] transition-colors"
               >
                 <Printer className="w-4 h-4 text-[#D8C29A]" />
-                Print Receipt
+                {t('common.printReceipt')}
               </button>
             </div>
           </div>

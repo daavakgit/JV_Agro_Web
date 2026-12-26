@@ -6,6 +6,7 @@ import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, INVENTORY_STATUSES } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -29,6 +30,7 @@ const INVENTORY_PAGE_SIZE = 10;
 export default function InventoryPage() {
   const { isAdmin } = useAuth();
   const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
+  const { t, tStage } = useLanguage();
   const prefersReduced = useReducedMotion();
   const [batches, setBatches] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
@@ -276,15 +278,15 @@ export default function InventoryPage() {
         };
 
   return (
-    <AppLayout pageTitle="Inventory & Warehouse Batches" backdrop="luxury-ivory">
+    <AppLayout pageTitle={t('inventory.pageTitle')} backdrop="luxury-ivory">
       <motion.div
         initial={prefersReduced ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
       >
         <PageHeader
-          title="Tobacco Stock & Batch Lifecycle"
-          description="Track every procured batch through warehouse storage, flexible non-linear processing stages, and sales dispatch."
+          title={t('inventory.title')}
+          description={t('inventory.description')}
         />
       </motion.div>
 
@@ -298,11 +300,11 @@ export default function InventoryPage() {
         >
           <motion.div {...card3dAnim(0.03)} style={{ transformStyle: 'preserve-3d' }}>
             <StatCard
-              title="Total Batches"
+              title={t('inventory.totalBatches')}
               value={summary.totalBatches}
               numericValue={Number(summary.totalBatches) || 0}
               formatter={(v) => formatNumber(Math.round(v))}
-              subtitle="Active warehouse stock lots"
+              subtitle={t('common.active')}
               icon={Layers}
               accent="dark"
               variant="deep-emerald"
@@ -311,15 +313,11 @@ export default function InventoryPage() {
           </motion.div>
           <motion.div {...card3dAnim(0.08)} style={{ transformStyle: 'preserve-3d' }}>
             <StatCard
-              title="Total Current Stock"
-              value={`${formatNumber(summary.totalCurrentStock)} Kg`}
+              title={t('inventory.totalCurrentStock')}
+              value={`${formatNumber(summary.totalCurrentStock)} ${t('common.kg')}`}
               numericValue={Number(summary.totalCurrentStock) || 0}
-              formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
-              subtitle={
-                summary.inProcessingStock > 0
-                  ? `Includes ${formatNumber(summary.inProcessingStock)} Kg in active Processing Batches`
-                  : 'Warehouse & Ready for Sale'
-              }
+              formatter={(v) => `${formatNumber(Math.round(v))} ${t('common.kg')}`}
+              subtitle={t('inventory.warehouseReady')}
               icon={Warehouse}
               accent="green"
               variant="emerald"
@@ -328,11 +326,11 @@ export default function InventoryPage() {
           </motion.div>
           <motion.div {...card3dAnim(0.13)} style={{ transformStyle: 'preserve-3d' }}>
             <StatCard
-              title="Initial Procured Volume"
-              value={`${formatNumber(summary.totalInitialStock)} Kg`}
+              title={t('inventory.initialProcuredVolume')}
+              value={`${formatNumber(summary.totalInitialStock)} ${t('common.kg')}`}
               numericValue={Number(summary.totalInitialStock) || 0}
-              formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
-              subtitle="Total procured leaf input"
+              formatter={(v) => `${formatNumber(Math.round(v))} ${t('common.kg')}`}
+              subtitle={t('purchases.netTobaccoWeight')}
               icon={PackageCheck}
               accent="gold"
               variant="gold"
@@ -362,7 +360,7 @@ export default function InventoryPage() {
                     fetchInventory();
                   }
                 }}
-                placeholder="Search batch number or farmer..."
+                placeholder={t('inventory.searchPlaceholder')}
                 className="w-full pl-10 pr-4 py-2 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all"
               />
             </div>
@@ -371,9 +369,9 @@ export default function InventoryPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3.5 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45]"
             >
-              <option value="">All Lifecycle Stages</option>
+              <option value="">{t('inventory.allLifecycleStages')}</option>
               {INVENTORY_STATUSES.map((st) => (
-                <option key={st} value={st}>{st}</option>
+                <option key={st} value={st}>{tStage(st)}</option>
               ))}
             </select>
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C6B62] cursor-pointer px-2 select-none">
@@ -383,7 +381,7 @@ export default function InventoryPage() {
                 onChange={(e) => setShowArchived(e.target.checked)}
                 className="w-4 h-4 rounded border-[#DFDCD0] accent-[#176B45]"
               />
-              Show Archived
+              {t('inventory.showArchived')}
             </label>
             <Button
               variant="secondary"
@@ -392,7 +390,7 @@ export default function InventoryPage() {
                 fetchInventory();
               }}
             >
-              Filter
+              {t('common.filter')}
             </Button>
           </div>
         </Card>
@@ -406,11 +404,11 @@ export default function InventoryPage() {
       >
         <Card className="overflow-hidden border-[#DFDCD0] shadow-[0_14px_34px_-14px_rgba(11,43,32,0.18)]">
           {loading ? (
-            <LoadingState message="Loading warehouse inventory..." />
+            <LoadingState message={t('inventory.loadingInventory')} />
           ) : batches.length === 0 ? (
             <EmptyState
-              title="No inventory batches found"
-              description="Record a tobacco purchase to automatically generate your first warehouse batch."
+              title={t('inventory.noBatches')}
+              description={t('inventory.noBatchesDesc')}
             />
           ) : (
             <>
@@ -418,13 +416,13 @@ export default function InventoryPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-gradient-to-r from-[#0B2B20] to-[#124A35] text-xs uppercase tracking-wider text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                     <tr>
-                      <th className="text-left px-4 py-3.5 font-semibold">Batch #</th>
-                      <th className="text-left px-4 py-3.5 font-semibold">Farmer &amp; Date</th>
-                      <th className="text-left px-4 py-3.5 font-semibold">Location</th>
-                      <th className="text-right px-4 py-3.5 font-semibold">Initial Qty</th>
-                      <th className="text-right px-4 py-3.5 font-semibold">Current Stock</th>
-                      <th className="text-left px-4 py-3.5 font-semibold">Processing Stage</th>
-                      <th className="text-center px-4 py-3.5 font-semibold">Actions</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('inventory.batchCol')}</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('inventory.farmerDate')}</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('inventory.location')}</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">{t('inventory.initialQty')}</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">{t('inventory.currentStockCol')}</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('inventory.processingStage')}</th>
+                      <th className="text-center px-4 py-3.5 font-semibold">{t('common.actions')}</th>
                     </tr>
                   </thead>
                   <tbody
@@ -471,17 +469,17 @@ export default function InventoryPage() {
                           {formatNumber(b.currentQuantity)} {b.quantityUnit}
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
-                          <Badge variant={getStageBadgeVariant(b.processingStatus)}>{b.processingStatus}</Badge>
+                          <Badge variant={getStageBadgeVariant(b.processingStatus)}>{tStage(b.processingStatus)}</Badge>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center justify-center gap-1.5">
                             {!b.isArchived && !b.isCompleted && (
                               <>
-                                <Button size="sm" variant="outline" onClick={() => openStatusUpdate(b)} title="Update Stage (Skip Allowed)">
+                                <Button size="sm" variant="outline" onClick={() => openStatusUpdate(b)} title={t('inventory.updateStageTitle')}>
                                   <ArrowRightLeft className="w-3.5 h-3.5" />
-                                  Stage
+                                  {t('inventory.updateStage')}
                                 </Button>
-                                <button onClick={() => openAdjustModal(b)} className="p-1.5 rounded-lg text-[#5C6B62] hover:bg-[#F7F5EE] hover:text-[#0B2B20] transition-colors" title="Adjust Quantity (Drying/Loss)">
+                                <button onClick={() => openAdjustModal(b)} className="p-1.5 rounded-lg text-[#5C6B62] hover:bg-[#F7F5EE] hover:text-[#0B2B20] transition-colors" title={t('inventory.adjustStockTitle')}>
                                   <SlidersHorizontal className="w-4 h-4" />
                                 </button>
                                 {isAdmin && (
@@ -489,10 +487,10 @@ export default function InventoryPage() {
                                     size="sm"
                                     variant="gold"
                                     onClick={() => openCompleteBatchModal(b)}
-                                    title="Mark Batch as Complete (Admin Only)"
+                                    title={t('inventory.completeBatchTitle')}
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Mark Complete
+                                    {t('inventory.markComplete')}
                                   </Button>
                                 )}
                               </>
@@ -534,33 +532,33 @@ export default function InventoryPage() {
       <Modal
         isOpen={!!statusModal}
         onClose={() => setStatusModal(null)}
-        title={`Update Stage — ${statusModal?.batchNumber || ''}`}
-        subtitle="Batches can move directly to any stage or skip intermediate stages as required."
+        title={`${t('inventory.updateStageTitle')} — ${statusModal?.batchNumber || ''}`}
+        subtitle={t('inventory.description')}
         size="sm"
       >
         <form onSubmit={handleStatusUpdate} className="space-y-4">
           <Select
-            label="Target Processing Status"
+            label={t('inventory.processingStage')}
             required
             value={newStatus}
             onChange={(e) => setNewStatus(e.target.value)}
-            options={INVENTORY_STATUSES.map((s) => ({ value: s, label: s }))}
+            options={INVENTORY_STATUSES.map((s) => ({ value: s, label: tStage(s) }))}
           />
           <Input
-            label="Warehouse Location"
+            label={t('common.warehouseLocation')}
             value={warehouseLoc}
             onChange={(e) => setWarehouseLoc(e.target.value)}
             placeholder="e.g. Warehouse-B Bay 2"
           />
           <Textarea
-            label="Transition Notes"
+            label={t('common.notes')}
             value={statusNotes}
             onChange={(e) => setStatusNotes(e.target.value)}
-            placeholder="Reason for stage change or skipped steps..."
+            placeholder={t('common.notes')}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setStatusModal(null)}>Cancel</Button>
-            <Button type="submit" loading={submitting}>Update Batch Stage</Button>
+            <Button type="button" variant="secondary" onClick={() => setStatusModal(null)}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={submitting}>{t('common.update')}</Button>
           </div>
         </form>
       </Modal>
@@ -569,17 +567,17 @@ export default function InventoryPage() {
       <Modal
         isOpen={!!adjustModal}
         onClose={() => setAdjustModal(null)}
-        title={`Adjust Quantity — ${adjustModal?.batchNumber || ''}`}
-        subtitle="Record moisture drying loss or physical audit adjustment (Prevents negative stock)"
+        title={`${t('inventory.adjustStockTitle')} — ${adjustModal?.batchNumber || ''}`}
+        subtitle={t('inventory.description')}
         size="sm"
       >
         <form onSubmit={handleAdjustStock} className="space-y-4">
           <div className="p-3 rounded-lg bg-[#F8F7F0] text-xs text-[#7A857D] flex justify-between">
-            <span>Current Recorded Stock:</span>
+            <span>{t('common.currentStock')}:</span>
             <strong className="text-[#202B24]">{formatNumber(adjustModal?.currentQuantity)} {adjustModal?.quantityUnit}</strong>
           </div>
           <Input
-            label={`New Verified Quantity (${adjustModal?.quantityUnit || 'Kg'})`}
+            label={t('inventory.newQuantity')}
             type="number"
             step="0.01"
             min="0"
@@ -588,15 +586,15 @@ export default function InventoryPage() {
             onChange={(e) => setNewQuantity(e.target.value)}
           />
           <Textarea
-            label="Audit Reason"
+            label={t('inventory.reasonForAdjustment')}
             required
             value={adjustReason}
             onChange={(e) => setAdjustReason(e.target.value)}
-            placeholder="e.g. Moisture loss after curing, physical stock recount..."
+            placeholder={t('inventory.reasonForAdjustment')}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setAdjustModal(null)}>Cancel</Button>
-            <Button type="submit" loading={submitting}>Save Adjustment</Button>
+            <Button type="button" variant="secondary" onClick={() => setAdjustModal(null)}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={submitting}>{t('common.save')}</Button>
           </div>
         </form>
       </Modal>
@@ -843,8 +841,8 @@ export default function InventoryPage() {
       <Modal
         isOpen={!!completeModalBatch}
         onClose={() => setCompleteModalBatch(null)}
-        title={`Mark Batch Complete — ${completeModalBatch?.batchNumber || ''}`}
-        subtitle="Only authorized Admin can manually close a batch after verifying procurement, processing, and sales."
+        title={`${t('inventory.completeBatchTitle')} — ${completeModalBatch?.batchNumber || ''}`}
+        subtitle={t('inventory.description')}
         headerIcon={<CheckCircle2 className="w-5 h-5" />}
         size="sm"
       >
@@ -878,19 +876,19 @@ export default function InventoryPage() {
             </p>
 
             <Textarea
-              label="Completion Remarks (Optional)"
+              label={t('inventory.completionNotes')}
               value={completionNotes}
               onChange={(e) => setCompletionNotes(e.target.value)}
-              placeholder="e.g. Final reconciliation verified and closed by Managing Director"
+              placeholder={t('inventory.completionNotes')}
             />
 
             <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E9E2]">
               <Button type="button" variant="secondary" onClick={() => setCompleteModalBatch(null)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" loading={submitting}>
                 <CheckCircle2 className="w-4 h-4" />
-                Confirm &amp; Mark Complete
+                {t('inventory.markComplete')}
               </Button>
             </div>
           </form>

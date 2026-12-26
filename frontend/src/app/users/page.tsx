@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -35,6 +36,7 @@ const ALL_PERMISSIONS = [
 
 export default function UsersPage() {
   const { isAdmin, user: currentUser } = useAuth();
+  const { t, tRole, tStatus } = useLanguage();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -169,14 +171,14 @@ export default function UsersPage() {
   }
 
   return (
-    <AppLayout pageTitle="User Management">
+    <AppLayout pageTitle={t('users.pageTitle')}>
       <PageHeader
-        title="Users & Role-Based Permissions"
-        description="Manage Admin and Staff accounts and configure granular backend-enforced module permissions."
+        title={t('users.title')}
+        description={t('users.description')}
         actions={
           <Button onClick={openAdd}>
             <Plus className="w-4 h-4" />
-            Add User
+            {t('users.addUser')}
           </Button>
         }
       />
@@ -186,20 +188,20 @@ export default function UsersPage() {
 
       <Card className="overflow-hidden">
         {loading ? (
-          <LoadingState message="Loading users..." />
+          <LoadingState message={t('users.loadingUsers')} />
         ) : users.length === 0 ? (
-          <EmptyState title="No users found" />
+          <EmptyState title={t('users.noUsers')} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
                 <tr>
-                  <th className="text-left px-5 py-3.5 font-semibold">User</th>
-                  <th className="text-left px-5 py-3.5 font-semibold">Role</th>
-                  <th className="text-left px-5 py-3.5 font-semibold">Authorized Modules</th>
-                  <th className="text-center px-5 py-3.5 font-semibold">Status</th>
-                  <th className="text-left px-5 py-3.5 font-semibold">Last Login</th>
-                  <th className="text-center px-5 py-3.5 font-semibold">Actions</th>
+                  <th className="text-left px-5 py-3.5 font-semibold">{t('users.name')}</th>
+                  <th className="text-left px-5 py-3.5 font-semibold">{t('users.role')}</th>
+                  <th className="text-left px-5 py-3.5 font-semibold">{t('users.permissions')}</th>
+                  <th className="text-center px-5 py-3.5 font-semibold">{t('common.status')}</th>
+                  <th className="text-left px-5 py-3.5 font-semibold">{t('users.lastLogin')}</th>
+                  <th className="text-center px-5 py-3.5 font-semibold">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5E9E2]">
@@ -212,12 +214,12 @@ export default function UsersPage() {
                     <td className="px-5 py-3.5">
                       <Badge variant={u.role === 'ADMIN' ? 'gold' : 'green'}>
                         <ShieldCheck className="w-3 h-3 mr-1" />
-                        {u.role}
+                        {tRole(u.role)}
                       </Badge>
                     </td>
                     <td className="px-5 py-3.5">
                       {u.role === 'ADMIN' ? (
-                        <span className="text-xs font-semibold text-[#245C3A]">Full System Access</span>
+                        <span className="text-xs font-semibold text-[#245C3A]">{t('common.all')}</span>
                       ) : (
                         <div className="flex flex-wrap gap-1 max-w-md">
                           {(u.permissions || []).map((p: string) => (
@@ -229,7 +231,7 @@ export default function UsersPage() {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-center">
-                      <Badge variant={u.status === 'ACTIVE' ? 'success' : 'danger'}>{u.status}</Badge>
+                      <Badge variant={u.status === 'ACTIVE' ? 'success' : 'danger'}>{tStatus(u.status)}</Badge>
                     </td>
                     <td className="px-5 py-3.5 text-xs text-[#7A857D]">{u.lastLogin ? formatDate(u.lastLogin) : 'Never'}</td>
                     <td className="px-5 py-3.5">
@@ -256,21 +258,21 @@ export default function UsersPage() {
       <Modal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? 'Edit User Account' : 'Create New User'}
-        subtitle="Configure login credentials, role, and module access permissions"
+        title={editing ? t('users.editUser') : t('users.addUser')}
+        subtitle={t('users.description')}
         size="lg"
       >
         <form onSubmit={handleSave} className="space-y-4">
           {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="Full Name"
+              label={t('users.name')}
               required
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
             <Input
-              label="Username"
+              label={t('users.username')}
               required
               disabled={!!editing}
               value={form.username}
@@ -281,41 +283,41 @@ export default function UsersPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="Email Address"
+              label={t('users.email')}
               type="email"
               required
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
             />
             <Input
-              label={editing ? 'New Password (leave blank to keep)' : 'Password'}
+              label={t('auth.passwordLabel')}
               type="password"
               required={!editing}
               minLength={6}
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="Minimum 6 characters"
+              placeholder={t('auth.passwordPlaceholder')}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
-              label="Account Role"
+              label={t('users.role')}
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value as any })}
               options={[
-                { value: 'STAFF', label: 'Staff (Configurable Permissions)' },
-                { value: 'ADMIN', label: 'Administrator (Full Access)' },
+                { value: 'STAFF', label: t('common.roleStaff') },
+                { value: 'ADMIN', label: t('common.roleAdmin') },
               ]}
             />
             {editing && (
               <Select
-                label="Account Status"
+                label={t('common.status')}
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value as any })}
                 options={[
-                  { value: 'ACTIVE', label: 'Active' },
-                  { value: 'INACTIVE', label: 'Inactive (Blocked)' },
+                  { value: 'ACTIVE', label: t('common.active') },
+                  { value: 'INACTIVE', label: t('common.inactive') },
                 ]}
               />
             )}
@@ -324,7 +326,7 @@ export default function UsersPage() {
           {form.role === 'STAFF' && (
             <div className="p-4 rounded-xl bg-[#F8F7F0] border border-[#E5E9E2]">
               <p className="text-xs font-bold uppercase tracking-wider text-[#202B24] mb-3">
-                Authorized Modules for Staff Member
+                {t('users.permissions')}
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {ALL_PERMISSIONS.map((perm) => (
@@ -343,8 +345,8 @@ export default function UsersPage() {
           )}
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E9E2]">
-            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
-            <Button type="submit" loading={submitting}>{editing ? 'Save Changes' : 'Create User'}</Button>
+            <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={submitting}>{t('common.save')}</Button>
           </div>
         </form>
       </Modal>

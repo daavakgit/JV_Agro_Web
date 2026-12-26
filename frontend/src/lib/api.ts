@@ -2,21 +2,46 @@ import axios from 'axios';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-export type PortalHeader = 'admin' | 'worker';
+// Stores ONLY a random opaque server session reference per browser tab (NEVER a raw JWT or credential).
+// It is useless without the matching HttpOnly `jv_browser_id` cookie held by the browser.
+const TAB_SESSION_REF_KEY = 'jv_tab_session_ref';
 
-export function resolvePortalFromPath(pathname?: string | null): PortalHeader | null {
-  if (!pathname) return null;
-  if (pathname === '/worker' || pathname.startsWith('/worker/')) {
-    return 'worker';
-  }
-  if (
-    pathname === '/' ||
-    pathname === '/login' ||
-    pathname.startsWith('/login/')
-  ) {
+// Per-session CSRF token kept strictly in JS memory (re-hydrated from /api/auth/me on refresh).
+let inMemoryCsrfToken: string | null = null;
+
+export function getTabSessionRef(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(TAB_SESSION_REF_KEY);
+  } catch {
     return null;
   }
-  return 'admin';
+}
+
+export function setTabSessionRef(sessionRef: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(TAB_SESSION_REF_KEY, sessionRef);
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+export function clearTabSessionRef(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(TAB_SESSION_REF_KEY);
+  } catch {
+    // ignore storage access issues
+  }
+}
+
+export function setTabCsrfToken(token: string | null): void {
+  inMemoryCsrfToken = token || null;
+}
+
+export function clearTabCsrfToken(): void {
+  inMemoryCsrfToken = null;
 }
 
 export const api = axios.create({
@@ -28,17 +53,17 @@ export const api = axios.create({
   timeout: 20000,
 });
 
-// Request interceptor: send X-JV-Portal hint so the backend reads the matching HttpOnly portal cookie.
-// Note: This header NEVER grants authorization — the backend verifies the JWT and real DB role on every call.
+// Request interceptor: attach this tab's opaque session reference + in-memory CSRF token.
+// Authorization and role checks are ALWAYS enforced on the backend from DB state.
 api.interceptors.request.use(
   (config) => {
     if (typeof window !== 'undefined') {
-      const existing = config.headers?.['X-JV-Portal'];
-      if (!existing) {
-        const portal = resolvePortalFromPath(window.location.pathname);
-        if (portal) {
-          config.headers['X-JV-Portal'] = portal;
-        }
+      const sessionRef = getTabSessionRef();
+      if (sessionRef) {
+        config.headers['X-JV-Session-Ref'] = sessionRef;
+      }
+      if (inMemoryCsrfToken) {
+        config.headers['X-JV-CSRF-Token'] = inMemoryCsrfToken;
       }
     }
     return config;
@@ -46,16 +71,19 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor for handling auth expiry without touching the other portal's session
+// Response interceptor: clear ONLY this tab's session reference on 401 expiry
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 && typeof window !== 'undefined') {
       const path = window.location.pathname;
       const reqUrl = String(error.config?.url || '');
-      // Let AuthContext handle initial /auth/me checks on / and /login cleanly without redirect loops
-      if (path !== '/' && !path.includes('/login') && !reqUrl.includes('/auth/me')) {
-        window.location.href = '/login';
+      if (!reqUrl.includes('/auth/login') && !reqUrl.includes('/auth/me')) {
+        clearTabSessionRef();
+        clearTabCsrfToken();
+        if (path !== '/' && !path.includes('/login')) {
+          window.location.href = '/login';
+        }
       }
     }
     return Promise.reject(error);

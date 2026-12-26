@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   Card,
   PageHeader,
@@ -46,6 +47,7 @@ const formatPaymentMethod = (method?: string) => {
 
 export default function AdvancesPage() {
   const prefersReduced = useReducedMotion();
+  const { t, tMethod, tCategory, tWageType } = useLanguage();
   const [workers, setWorkers] = useState<any[]>([]);
   const [historyItems, setHistoryItems] = useState<any[]>([]);
   const [advancesList, setAdvancesList] = useState<any[]>([]);
@@ -213,18 +215,18 @@ export default function AdvancesPage() {
         };
 
   return (
-    <AppLayout pageTitle="Advances">
+    <AppLayout pageTitle={t('advances.pageTitle')}>
       <motion.div {...sectionAnim(0)}>
         <PageHeader
-          title="Worker Advances"
-          description="Give worker advances on any day of the week and check each worker's advance balance and payment history."
+          title={t('advances.title')}
+          description={t('advances.description')}
           actions={
             <Button
               onClick={() => openGiveAdvanceModal()}
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-4 py-2.5"
             >
               <Plus className="w-4 h-4 text-[#F6E6C6]" />
-              Give Advance
+              {t('advances.giveAdvance')}
             </Button>
           }
         />
@@ -235,7 +237,7 @@ export default function AdvancesPage() {
 
       <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard
-          title="Total Advances Given"
+          title={t('advances.totalAdvancesGiven')}
           value={formatCurrency(totalAdvancesGivenAll)}
           numericValue={totalAdvancesGivenAll}
           formatter={formatCurrency}
@@ -245,18 +247,18 @@ export default function AdvancesPage() {
           showSparkline
         />
         <StatCard
-          title="Current Advance Balance"
+          title={t('advances.currentAdvanceBalance')}
           value={formatCurrency(totalCurrentOutstanding)}
           numericValue={totalCurrentOutstanding}
           formatter={formatCurrency}
-          subtitle="Total across all workers"
+          subtitle={t('advances.totalAcrossAllWorkers')}
           icon={AlertTriangle}
           accent="green"
           variant="deep-emerald"
           showSparkline
         />
         <StatCard
-          title="Workers With Advance"
+          title={t('advances.workersWithAdvance')}
           value={workersWithBalanceCount}
           numericValue={workersWithBalanceCount}
           formatter={(v) => formatNumber(Math.round(v))}
@@ -275,10 +277,10 @@ export default function AdvancesPage() {
               <div>
                 <h3 className="text-base font-bold text-[#0B2B20] flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#C5A46D]" />
-                  Worker Advance Balances
+                  {t('advances.workerAdvanceBalances')}
                 </h3>
                 <p className="text-xs text-[#6A7870] mt-0.5">
-                  Click Give Advance to pay an advance to any worker, or view their complete advance ledger.
+                  {t('advances.workerAdvanceBalancesDesc')}
                 </p>
               </div>
             </div>
@@ -358,8 +360,7 @@ export default function AdvancesPage() {
                           <span
                             className={`inline-flex items-center px-2 py-0.5 mt-1 rounded-full text-[11px] font-semibold border ${cardTheme.pill}`}
                           >
-                            {w.workerType === 'MALE' ? 'Male' : w.workerType === 'FEMALE' ? 'Female' : 'Other'} •{' '}
-                            {w.wageCalculationType === 'PUDI_COUNT' ? 'Piece Rate' : 'Daily Wage'}
+                            {tCategory(w.workerType)} • {tWageType(w.wageCalculationType)}
                           </span>
                         </div>
                       </div>
@@ -383,7 +384,7 @@ export default function AdvancesPage() {
                         onClick={() => openGiveAdvanceModal(w.id)}
                       >
                         <Plus className="w-3.5 h-3.5 text-[#F6E6C6]" />
-                        Give Advance
+                        {t('advances.giveAdvance')}
                       </Button>
                       <Button
                         size="sm"
@@ -392,7 +393,7 @@ export default function AdvancesPage() {
                         onClick={() => openWorkerLedger(w.id)}
                       >
                         <History className="w-3.5 h-3.5 text-[#176B45]" />
-                        Ledger
+                        {t('advances.ledger')}
                       </Button>
                     </div>
                   </motion.div>
@@ -410,10 +411,10 @@ export default function AdvancesPage() {
             <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-[#0B2B20]">
-                  Payment History (Salaries &amp; Advances)
+                  {t('advances.paymentHistoryTitle')}
                 </h3>
                 <p className="text-xs text-[#6A7870] mt-0.5">
-                  All salary payouts and advance payments recorded separately for clear tracking.
+                  {t('advances.paymentHistoryDesc')}
                 </p>
               </div>
 
@@ -430,12 +431,12 @@ export default function AdvancesPage() {
                     }`}
                   >
                     {preset === 'THIS_WEEK'
-                      ? 'This Week'
+                      ? t('common.thisWeek')
                       : preset === 'THIS_MONTH'
-                      ? 'This Month'
+                      ? t('common.thisMonth')
                       : preset === 'ALL'
-                      ? 'All History'
-                      : 'Custom Range'}
+                      ? t('common.allTime')
+                      : t('common.customDates')}
                   </button>
                 ))}
               </div>
@@ -501,13 +502,13 @@ export default function AdvancesPage() {
               <table className="w-full text-sm border-collapse">
                 <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                   <tr>
-                    <th className="text-left px-5 py-3.5 font-semibold">Date</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Worker</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Transaction Type</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Amount</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Payment Method</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Notes</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Receipt</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('common.date')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workers.workerName')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.transactionType')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('common.amount')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('salaries.paymentMethod')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('common.notes')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('common.receipt')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAECE6] bg-white">
@@ -539,7 +540,7 @@ export default function AdvancesPage() {
                         {formatCurrency(tx.amount)}
                       </td>
                       <td className="px-5 py-3.5">
-                        <Badge variant="neutral">{formatPaymentMethod(tx.paymentMethod)}</Badge>
+                        <Badge variant="neutral">{tMethod(tx.paymentMethod)}</Badge>
                       </td>
                       <td className="px-5 py-3.5 text-xs text-[#6A7870] max-w-[240px] truncate">
                         {tx.notes || '-'}
@@ -555,7 +556,7 @@ export default function AdvancesPage() {
                           }
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          View Details
+                          {t('common.details')}
                         </Button>
                       </td>
                     </motion.tr>
@@ -571,8 +572,8 @@ export default function AdvancesPage() {
       <Modal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
-        title="Give Advance"
-        subtitle="Give an advance on any day — balances carry forward without automatic salary deduction"
+        title={t('advances.giveAdvance')}
+        subtitle={t('advances.description')}
         size="sm"
         headerIcon={<HandCoins className="w-5 h-5" />}
       >
@@ -582,25 +583,25 @@ export default function AdvancesPage() {
           )}
 
           <Select
-            label="Select Worker"
+            label={t('advances.selectWorker')}
             required
-            placeholder="-- Choose Worker --"
+            placeholder={t('common.selectPlaceholder')}
             value={form.workerId}
             onChange={(e) => setForm({ ...form, workerId: e.target.value })}
             options={workers.map((w) => ({
               value: w.id,
-              label: `${w.name} (${w.workerType === 'MALE' ? 'Male' : 'Female'})`,
+              label: `${w.name} (${tCategory(w.workerType)})`,
             }))}
           />
 
           {selectedWorker && (
             <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white border border-[#C5A46D]/45 flex items-center justify-between shadow-sm">
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-[#E8EFE9]/75">Worker Name</p>
+                <p className="text-[11px] uppercase tracking-wider text-[#E8EFE9]/75">{t('workers.workerName')}</p>
                 <p className="text-sm font-bold text-white">{selectedWorker.name}</p>
               </div>
               <div className="text-right">
-                <p className="text-[11px] uppercase tracking-wider text-[#E8EFE9]/75">Current Advance Balance</p>
+                <p className="text-[11px] uppercase tracking-wider text-[#E8EFE9]/75">{t('advances.currentAdvanceBalance')}</p>
                 <p className="text-base font-extrabold text-[#F6E6C6] tabular-nums">
                   {formatCurrency(selectedWorker.outstandingAdvance || 0)}
                 </p>
@@ -610,7 +611,7 @@ export default function AdvancesPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <Input
-              label="Amount to Give (₹)"
+              label={t('advances.amountToGive')}
               leftIcon={IndianRupee}
               type="number"
               min="1"
@@ -621,7 +622,7 @@ export default function AdvancesPage() {
               placeholder="e.g. 500"
             />
             <Input
-              label="Payment Date"
+              label={t('advances.paymentDate')}
               leftIcon={Calendar}
               type="date"
               required
@@ -631,27 +632,27 @@ export default function AdvancesPage() {
           </div>
 
           <Select
-            label="Payment Method"
+            label={t('salaries.paymentMethod')}
             value={form.paymentMethod}
             onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
             options={[
-              { value: 'CASH', label: 'Cash' },
-              { value: 'UPI', label: 'UPI' },
-              { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
+              { value: 'CASH', label: t('common.cash') },
+              { value: 'UPI', label: t('common.upi') },
+              { value: 'BANK_TRANSFER', label: t('common.bankTransfer') },
             ]}
           />
 
           <Textarea
-            label="Notes (Optional)"
+            label={t('common.notes')}
             leftIcon={FileText}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            placeholder="e.g. Personal need, mid-week advance..."
+            placeholder={t('common.notes')}
           />
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-[#C5A46D]/25">
             <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
@@ -659,7 +660,7 @@ export default function AdvancesPage() {
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/45 shadow-md"
             >
               <CheckCircle2 className="w-4 h-4 text-[#F6E6C6]" />
-              Confirm Advance Payment
+              {t('advances.confirmAdvance')}
             </Button>
           </div>
         </form>

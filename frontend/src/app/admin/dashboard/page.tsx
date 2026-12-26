@@ -7,6 +7,7 @@ import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -67,6 +68,7 @@ const LUXURY_TOOLTIP_STYLE: React.CSSProperties = {
 export default function DashboardPage() {
   const { user } = useAuth();
   const { selectedBatchId, batchVersion } = useActiveBatch();
+  const { t, tStage, tCategory } = useLanguage();
   const prefersReduced = useReducedMotion();
   const [summary, setSummary] = useState<any>(null);
   const [charts, setCharts] = useState<any>(null);
@@ -108,7 +110,7 @@ export default function DashboardPage() {
         };
 
   return (
-    <AppLayout pageTitle="Executive Dashboard" immersive>
+    <AppLayout pageTitle={t('dashboard.pageTitle')} immersive>
       {/* Floating Hero Greeting directly over the panoramic sunrise farm backdrop */}
       <motion.div
         {...sectionAnim(0)}
@@ -117,13 +119,13 @@ export default function DashboardPage() {
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B2B20]/65 backdrop-blur-md border border-[#C5A46D]/55 text-[11px] font-semibold text-[#F6E6C6] tracking-wide shadow-sm">
             <Sparkles className="w-3 h-3 text-[#C5A46D]" />
-            <span>Live Business Overview</span>
+            <span>{t('dashboard.liveOverviewBadge')}</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]">
-            Welcome Back, {user?.name || 'Admin'}!
+            {t('dashboard.welcomeHeading', { name: user?.name || t('common.roleAdmin') })}
           </h2>
           <p className="text-xs sm:text-sm text-[#E8EFE9]/95 max-w-2xl drop-shadow-[0_1px_6px_rgba(0,0,0,0.7)]">
-            Live operational metrics and financial performance calculated directly from business records.
+            {t('dashboard.welcomeSubtitle')}
           </p>
         </div>
 
@@ -136,7 +138,7 @@ export default function DashboardPage() {
             className="rounded-xl px-4 py-2 shadow-[0_8px_20px_rgba(197,164,109,0.35)]"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Refresh Data
+            {t('common.refreshData')}
           </Button>
         </div>
       </motion.div>
@@ -145,51 +147,51 @@ export default function DashboardPage() {
 
       {loading || !summary ? (
         <Card glass className="py-6">
-          <LoadingState message="Calculating live financial & operational overview..." />
+          <LoadingState message={t('dashboard.loadingMessage')} />
         </Card>
       ) : (
         <div className="space-y-6">
           {/* Row 1: Primary Financial Highlights */}
           <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard
-              title="Total Revenue"
+              title={t('dashboard.totalRevenue')}
               value={formatCurrency(summary.totalRevenue)}
               numericValue={Number(summary.totalRevenue || 0)}
               formatter={formatCurrency}
-              subtitle={`${summary.totalSalesCount} sales (${formatNumber(summary.totalQuantitySold)} Kg)`}
+              subtitle={t('dashboard.salesSummary', { count: summary.totalSalesCount, qty: formatNumber(summary.totalQuantitySold) })}
               icon={IndianRupee}
               accent="gold"
               variant="emerald"
               showSparkline
             />
             <StatCard
-              title="Total Business Expenses"
+              title={t('dashboard.totalBusinessExpenses')}
               value={formatCurrency(summary.totalBusinessExpenses)}
               numericValue={Number(summary.totalBusinessExpenses || 0)}
               formatter={formatCurrency}
-              subtitle="Procurement, Labour, Salaries & Overhead"
+              subtitle={t('dashboard.expensesSubtitle')}
               icon={Receipt}
               accent="green"
               variant="deep-emerald"
               showSparkline
             />
             <StatCard
-              title="Net Profit"
+              title={t('dashboard.netProfit')}
               value={formatCurrency(summary.netProfit)}
               numericValue={Number(summary.netProfit || 0)}
               formatter={formatCurrency}
-              subtitle={summary.netProfit >= 0 ? 'Operating Surplus' : 'Net Investment / Deficit'}
+              subtitle={summary.netProfit >= 0 ? t('dashboard.operatingSurplus') : t('dashboard.netInvestmentDeficit')}
               icon={LineChartIcon}
               accent="gold"
               variant="gold"
               showSparkline
             />
             <StatCard
-              title="Current Inventory"
-              value={`${formatNumber(summary.currentInventory)} Kg`}
+              title={t('dashboard.currentInventory')}
+              value={`${formatNumber(summary.currentInventory)} ${t('common.kg')}`}
               numericValue={Number(summary.currentInventory || 0)}
-              formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
-              subtitle={`Out of ${formatNumber(summary.totalPurchasedQuantity)} Kg procured`}
+              formatter={(v) => `${formatNumber(Math.round(v))} ${t('common.kg')}`}
+              subtitle={t('dashboard.outOfProcured', { qty: formatNumber(summary.totalPurchasedQuantity) })}
               icon={Warehouse}
               accent="green"
               variant="emerald"
@@ -201,41 +203,41 @@ export default function DashboardPage() {
           <motion.div {...sectionAnim(0.1)} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             <StatCard
               glass
-              title="Total Farmers"
+              title={t('dashboard.totalFarmers')}
               value={formatNumber(summary.totalFarmers)}
               numericValue={Number(summary.totalFarmers || 0)}
               formatter={(v) => formatNumber(Math.round(v))}
-              subtitle="Registered tobacco growers"
+              subtitle={t('dashboard.registeredSuppliers')}
               icon={Users}
               accent="green"
             />
             <StatCard
               glass
-              title="Tobacco Purchases"
+              title={t('dashboard.tobaccoPurchases')}
               value={formatNumber(summary.totalTobaccoPurchases)}
               numericValue={Number(summary.totalTobaccoPurchases || 0)}
               formatter={(v) => formatNumber(Math.round(v))}
-              subtitle={`Total cost ${formatCurrency(summary.totalPurchaseCost)}`}
+              subtitle={`${t('common.total')}: ${formatCurrency(summary.totalPurchaseCost)}`}
               icon={ShoppingBag}
               accent="gold"
             />
             <StatCard
               glass
-              title="Purchased Quantity"
-              value={`${formatNumber(summary.totalPurchasedQuantity)} Kg`}
+              title={t('dashboard.purchasedQuantity')}
+              value={`${formatNumber(summary.totalPurchasedQuantity)} ${t('common.kg')}`}
               numericValue={Number(summary.totalPurchasedQuantity || 0)}
-              formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
-              subtitle="Cumulative leaf procured"
+              formatter={(v) => `${formatNumber(Math.round(v))} ${t('common.kg')}`}
+              subtitle={t('dashboard.netWeightProcured')}
               icon={Scale}
               accent="neutral"
             />
             <StatCard
               glass
-              title="Total Sales Orders"
+              title={t('dashboard.totalSalesOrders')}
               value={formatNumber(summary.totalSalesCount)}
               numericValue={Number(summary.totalSalesCount || 0)}
               formatter={(v) => formatNumber(Math.round(v))}
-              subtitle={`Dispatched ${formatNumber(summary.totalQuantitySold)} Kg`}
+              subtitle={t('dashboard.invoicesIssued')}
               icon={TrendingUp}
               accent="green"
             />
@@ -245,41 +247,41 @@ export default function DashboardPage() {
           <motion.div {...sectionAnim(0.15)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard
               glass
-              title="Processing Expenses"
+              title={t('dashboard.processingExpenses')}
               value={formatCurrency(summary.totalProcessingExpenses)}
               numericValue={Number(summary.totalProcessingExpenses || 0)}
               formatter={formatCurrency}
-              subtitle="All 6 processing stages"
+              subtitle={t('nav.processing')}
               icon={Factory}
               accent="neutral"
             />
             <StatCard
               glass
-              title="Worker Salaries Paid"
+              title={t('dashboard.workerSalaries')}
               value={formatCurrency(summary.totalWorkerSalaries)}
               numericValue={Number(summary.totalWorkerSalaries || 0)}
               formatter={formatCurrency}
-              subtitle={`Pending: ${formatCurrency(summary.pendingWorkerSalaries)}`}
+              subtitle={`${t('common.pending')}: ${formatCurrency(summary.pendingWorkerSalaries)}`}
               icon={Wallet}
               accent="green"
             />
             <StatCard
               glass
-              title="Karuppatti Expenses"
+              title={t('dashboard.karuppattiExpenses')}
               value={formatCurrency(summary.totalKaruppattiExpenses)}
               numericValue={Number(summary.totalKaruppattiExpenses || 0)}
               formatter={formatCurrency}
-              subtitle="Palm jaggery for Ambram"
+              subtitle={t('stages.ambram')}
               icon={Package}
               accent="gold"
             />
             <StatCard
               glass
-              title="Outstanding Advances"
+              title={t('dashboard.outstandingAdvances')}
               value={formatCurrency(summary.totalOutstandingAdvance)}
               numericValue={Number(summary.totalOutstandingAdvance || 0)}
               formatter={formatCurrency}
-              subtitle="Recoverable from weekly wages"
+              subtitle={t('nav.advances')}
               icon={AlertTriangle}
               accent="red"
             />
@@ -293,11 +295,8 @@ export default function DashboardPage() {
                 <div className="mb-5 flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
-                      Profit &amp; Loss Overview (Monthly)
+                      {t('dashboard.monthlyTrends')}
                     </h3>
-                    <p className="text-xs text-[#6A7870] mt-0.5">
-                      Sales Revenue vs Purchases &amp; Expenses vs Net Profit
-                    </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-[#F7F5EE] border border-[#E4E7DF] text-[11px] font-semibold text-[#176B45]">
                     Monthly Trend
@@ -324,11 +323,8 @@ export default function DashboardPage() {
                 <div className="mb-5 flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
-                      Daily Tobacco Purchases (Last 14 Days)
+                      {t('dashboard.dailyPurchases')}
                     </h3>
-                    <p className="text-xs text-[#6A7870] mt-0.5">
-                      Daily procurement quantity (Kg)
-                    </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-[#F7F5EE] border border-[#E4E7DF] text-[11px] font-semibold text-[#176B45]">
                     14 Days
@@ -382,7 +378,7 @@ export default function DashboardPage() {
               <Card glass className="p-6">
                 <div className="mb-5">
                   <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
-                    Inventory Stock by Processing Stage
+                    {t('dashboard.inventoryStatus')}
                   </h3>
                   <p className="text-xs text-[#6A7870] mt-0.5">
                     Current stock quantity (Kg) across warehouse lifecycle stages
@@ -428,7 +424,7 @@ export default function DashboardPage() {
               <Card glass className="p-6">
                 <div className="mb-5">
                   <h3 className="text-base font-bold text-[#0B2B20] tracking-tight">
-                    Expense Distribution by Category
+                    {t('dashboard.expenseBreakdown')}
                   </h3>
                   <p className="text-xs text-[#6A7870] mt-0.5">
                     Proportion of operational costs across categories
@@ -468,27 +464,27 @@ export default function DashboardPage() {
                 <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Leaf className="w-4 h-4 text-[#176B45]" />
-                    <h3 className="text-sm font-bold text-[#0B2B20]">Recent Tobacco Purchases</h3>
+                    <h3 className="text-sm font-bold text-[#0B2B20]">{t('dashboard.recentPurchases')}</h3>
                   </div>
                   <Link href="/purchases" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
-                    View All <ArrowRight className="w-3.5 h-3.5" />
+                    {t('common.viewAll')} <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-5 py-3 font-semibold">Farmer</th>
-                        <th className="text-left px-5 py-3 font-semibold">Date</th>
-                        <th className="text-right px-5 py-3 font-semibold">Qty</th>
-                        <th className="text-right px-5 py-3 font-semibold">Total Cost</th>
-                        <th className="text-center px-5 py-3 font-semibold">Status</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('purchases.farmer')}</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('common.date')}</th>
+                        <th className="text-right px-5 py-3 font-semibold">{t('purchases.quantity')}</th>
+                        <th className="text-right px-5 py-3 font-semibold">{t('common.total')}</th>
+                        <th className="text-center px-5 py-3 font-semibold">{t('common.status')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECE6]">
                       {recent.recentPurchases.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-center py-7 text-xs text-[#6A7870]">No purchases recorded yet.</td>
+                          <td colSpan={5} className="text-center py-7 text-xs text-[#6A7870]">{t('dashboard.noDataYet')}</td>
                         </tr>
                       ) : (
                         recent.recentPurchases.map((p: any) => (
@@ -511,27 +507,27 @@ export default function DashboardPage() {
                 <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="w-4 h-4 text-[#176B45]" />
-                    <h3 className="text-sm font-bold text-[#0B2B20]">Recent Tobacco Sales</h3>
+                    <h3 className="text-sm font-bold text-[#0B2B20]">{t('dashboard.recentSales')}</h3>
                   </div>
                   <Link href="/sales" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
-                    View All <ArrowRight className="w-3.5 h-3.5" />
+                    {t('common.viewAll')} <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-5 py-3 font-semibold">Customer</th>
-                        <th className="text-left px-5 py-3 font-semibold">Batch</th>
-                        <th className="text-right px-5 py-3 font-semibold">Qty Sold</th>
-                        <th className="text-right px-5 py-3 font-semibold">Revenue</th>
-                        <th className="text-center px-5 py-3 font-semibold">Status</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('sales.buyer')}</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('inventory.batchCol')}</th>
+                        <th className="text-right px-5 py-3 font-semibold">{t('sales.totalWeight')}</th>
+                        <th className="text-right px-5 py-3 font-semibold">{t('common.amount')}</th>
+                        <th className="text-center px-5 py-3 font-semibold">{t('common.status')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECE6]">
                       {recent.recentSales.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-center py-7 text-xs text-[#6A7870]">No sales recorded yet.</td>
+                          <td colSpan={5} className="text-center py-7 text-xs text-[#6A7870]">{t('dashboard.noDataYet')}</td>
                         </tr>
                       ) : (
                         recent.recentSales.map((s: any) => (
@@ -554,26 +550,26 @@ export default function DashboardPage() {
                 <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Warehouse className="w-4 h-4 text-[#176B45]" />
-                    <h3 className="text-sm font-bold text-[#0B2B20]">Active Inventory Batches</h3>
+                    <h3 className="text-sm font-bold text-[#0B2B20]">{t('dashboard.recentBatches')}</h3>
                   </div>
                   <Link href="/inventory" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
-                    Manage Stock <ArrowRight className="w-3.5 h-3.5" />
+                    {t('nav.inventory')} <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-5 py-3 font-semibold">Batch #</th>
-                        <th className="text-left px-5 py-3 font-semibold">Farmer</th>
-                        <th className="text-right px-5 py-3 font-semibold">Available</th>
-                        <th className="text-left px-5 py-3 font-semibold">Stage</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('inventory.batchCol')}</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('purchases.farmer')}</th>
+                        <th className="text-right px-5 py-3 font-semibold">{t('common.currentStock')}</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('common.stage')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECE6]">
                       {recent.recentBatches.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="text-center py-7 text-xs text-[#6A7870]">No warehouse batches found.</td>
+                          <td colSpan={4} className="text-center py-7 text-xs text-[#6A7870]">{t('dashboard.noDataYet')}</td>
                         </tr>
                       ) : (
                         recent.recentBatches.map((b: any) => (
@@ -581,7 +577,7 @@ export default function DashboardPage() {
                             <td className="px-5 py-3.5 font-mono text-xs font-bold text-[#176B45]">{b.batchNumber}</td>
                             <td className="px-5 py-3.5 text-[#0B2B20]">{b.farmerName}</td>
                             <td className="px-5 py-3.5 text-right font-semibold tabular-nums">{formatNumber(b.currentQuantity)} / {formatNumber(b.initialQuantity)} {b.quantityUnit}</td>
-                            <td className="px-5 py-3.5"><Badge variant="green">{b.processingStatus}</Badge></td>
+                            <td className="px-5 py-3.5"><Badge variant="green">{tStage(b.processingStatus)}</Badge></td>
                           </tr>
                         ))
                       )}
@@ -595,31 +591,31 @@ export default function DashboardPage() {
                 <div className="px-6 py-4 border-b border-[#E4E7DF] flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-[#C5A46D]" />
-                    <h3 className="text-sm font-bold text-[#0B2B20]">Outstanding Worker Advances</h3>
+                    <h3 className="text-sm font-bold text-[#0B2B20]">{t('dashboard.topOutstandingAdvances')}</h3>
                   </div>
                   <Link href="/advances" className="text-xs font-semibold text-[#176B45] flex items-center gap-1 hover:underline">
-                    View Ledger <ArrowRight className="w-3.5 h-3.5" />
+                    {t('common.viewAll')} <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-[#F7F5EE] text-[11px] text-[#6A7870] uppercase tracking-wider">
                       <tr>
-                        <th className="text-left px-5 py-3 font-semibold">Worker</th>
-                        <th className="text-left px-5 py-3 font-semibold">Category</th>
-                        <th className="text-right px-5 py-3 font-semibold">Advance Balance</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('workers.workerName')}</th>
+                        <th className="text-left px-5 py-3 font-semibold">{t('workers.category')}</th>
+                        <th className="text-right px-5 py-3 font-semibold">{t('salaries.advanceBalance')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EAECE6]">
                       {recent.topOutstandingAdvances.length === 0 ? (
                         <tr>
-                          <td colSpan={3} className="text-center py-7 text-xs text-[#6A7870]">All worker advances are settled.</td>
+                          <td colSpan={3} className="text-center py-7 text-xs text-[#6A7870]">{t('dashboard.noDataYet')}</td>
                         </tr>
                       ) : (
                         recent.topOutstandingAdvances.map((w: any) => (
                           <tr key={w.id} className="hover:bg-[#F7F5EE]/75 transition-colors">
                             <td className="px-5 py-3.5 font-medium text-[#0B2B20]">{w.name}</td>
-                            <td className="px-5 py-3.5"><Badge variant="gold">{w.workerType}</Badge></td>
+                            <td className="px-5 py-3.5"><Badge variant="gold">{tCategory(w.workerType)}</Badge></td>
                             <td className="px-5 py-3.5 text-right font-bold tabular-nums text-red-700">{formatCurrency(w.outstandingAdvance)}</td>
                           </tr>
                         ))

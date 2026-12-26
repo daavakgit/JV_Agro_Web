@@ -3,6 +3,7 @@
 import React from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/context/LanguageContext';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { Inbox } from 'lucide-react';
 
@@ -35,6 +36,7 @@ export function WorkerPageHeading({
   actions?: React.ReactNode;
 }) {
   const prefersReduced = useReducedMotion();
+  const { t } = useLanguage();
   return (
     <motion.div
       initial={prefersReduced ? false : { opacity: 0, y: 10 }}
@@ -46,7 +48,7 @@ export function WorkerPageHeading({
         <div className="flex items-center gap-2 mb-1.5">
           <span className="h-[1px] w-6 bg-[#B08D57]" />
           <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#B08D57]">
-            Employee Portal
+            {t('workerPortal.selfServiceBadge')}
           </span>
         </div>
         <h1 className="text-2xl sm:text-[26px] font-semibold text-[#242923] tracking-[-0.02em]">
@@ -146,12 +148,13 @@ export function WorkerKpiCard({
 }
 
 export function WorkerStatusBadge({ status }: { status?: string }) {
+  const { t } = useLanguage();
   const s = (status || 'PENDING').toUpperCase();
   if (s === 'PAID' || s === 'SETTLED' || s === 'ACTIVE') {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#171A18]/[0.05] text-[#242923] border border-[#D8C29A] whitespace-nowrap">
         <span className="w-1.5 h-1.5 rounded-full bg-[#B08D57]" />
-        {s === 'PAID' ? 'Paid' : s === 'SETTLED' ? 'Settled' : 'Active'}
+        {s === 'PAID' ? t('common.paid') : s === 'SETTLED' ? t('common.settled') : t('common.active')}
       </span>
     );
   }
@@ -159,7 +162,7 @@ export function WorkerStatusBadge({ status }: { status?: string }) {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#FAF5EB] text-[#8F6E39] border border-[#D8C29A]/80 whitespace-nowrap">
         <span className="w-1.5 h-1.5 rounded-full bg-[#D8C29A]" />
-        Partial
+        {t('common.partial')}
       </span>
     );
   }
@@ -167,14 +170,14 @@ export function WorkerStatusBadge({ status }: { status?: string }) {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#F7ECEA] text-[#7D3A34] border border-[#E2C2BE] whitespace-nowrap">
         <span className="w-1.5 h-1.5 rounded-full bg-[#9E4F47]" />
-        Inactive
+        {t('common.inactive')}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#F5F3ED] text-[#6B6457] border border-[#E8E3D9] whitespace-nowrap">
       <span className="w-1.5 h-1.5 rounded-full bg-[#85877F]" />
-      Pending
+      {t('common.pending')}
     </span>
   );
 }

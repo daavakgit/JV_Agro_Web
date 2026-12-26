@@ -6,12 +6,14 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import { WorkerCard, WorkerPageHeading } from '@/components/worker/WorkerPortalUi';
 import { AlertBanner } from '@/components/ui';
 import { KeyRound, Eye, EyeOff, Loader2 } from 'lucide-react';
 
 export default function WorkerChangePasswordPage() {
   const { refreshUser } = useAuth();
+  const { t } = useLanguage();
   const router = useRouter();
   const prefersReduced = useReducedMotion();
   const [currentPassword, setCurrentPassword] = useState('');
@@ -29,11 +31,11 @@ export default function WorkerChangePasswordPage() {
     setSuccess('');
 
     if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters long.');
+      setError(t('workerPortal.passwordMinLength'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('New password and Confirm password do not match.');
+      setError(t('workerPortal.passwordMismatch'));
       return;
     }
 
@@ -47,7 +49,7 @@ export default function WorkerChangePasswordPage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setSuccess('Your password has been updated successfully! Redirecting to My Dashboard...');
+      setSuccess(t('workerPortal.passwordUpdated'));
       setTimeout(() => {
         router.push('/worker/dashboard');
       }, 900);
@@ -59,10 +61,10 @@ export default function WorkerChangePasswordPage() {
   };
 
   return (
-    <WorkerLayout pageTitle="Change Password">
+    <WorkerLayout pageTitle={t('nav.workerChangePassword')}>
       <WorkerPageHeading
-        title="Change Password"
-        description="Update your J&V Agro Worker Portal login password."
+        title={t('workerPortal.changePasswordTitle')}
+        description={t('workerPortal.changePasswordDesc')}
       />
 
       <motion.div
@@ -80,7 +82,7 @@ export default function WorkerChangePasswordPage() {
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#85877F] mb-2">
-                Current Password <span className="text-[#8F6532]">*</span>
+                {t('workerPortal.currentPassword')} <span className="text-[#8F6532]">*</span>
               </label>
               <div className="relative">
                 <input
@@ -88,7 +90,7 @@ export default function WorkerChangePasswordPage() {
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
+                  placeholder={t('workerPortal.currentPasswordPlaceholder')}
                   className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E8E3D9] rounded-xl bg-[#F5F3ED]/60 text-[#242923] placeholder:text-[#85877F]/70 focus:outline-none focus:bg-[#FFFEFA] focus:border-[#B08D57] transition-colors"
                 />
                 <button
@@ -104,7 +106,7 @@ export default function WorkerChangePasswordPage() {
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#85877F] mb-2">
-                New Password <span className="text-[#8F6532]">*</span>
+                {t('workerPortal.newPassword')} <span className="text-[#8F6532]">*</span>
               </label>
               <div className="relative">
                 <input
@@ -113,7 +115,7 @@ export default function WorkerChangePasswordPage() {
                   minLength={6}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder={t('workerPortal.newPasswordPlaceholder')}
                   className="w-full pr-10 pl-3.5 py-2.5 text-sm border border-[#E8E3D9] rounded-xl bg-[#F5F3ED]/60 text-[#242923] placeholder:text-[#85877F]/70 focus:outline-none focus:bg-[#FFFEFA] focus:border-[#B08D57] transition-colors"
                 />
                 <button
@@ -129,7 +131,7 @@ export default function WorkerChangePasswordPage() {
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#85877F] mb-2">
-                Confirm New Password <span className="text-[#8F6532]">*</span>
+                {t('workerPortal.confirmNewPassword')} <span className="text-[#8F6532]">*</span>
               </label>
               <input
                 type={showNew ? 'text' : 'password'}
@@ -137,7 +139,7 @@ export default function WorkerChangePasswordPage() {
                 minLength={6}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter your new password"
+                placeholder={t('workerPortal.confirmNewPasswordPlaceholder')}
                 className="w-full px-3.5 py-2.5 text-sm border border-[#E8E3D9] rounded-xl bg-[#F5F3ED]/60 text-[#242923] placeholder:text-[#85877F]/70 focus:outline-none focus:bg-[#FFFEFA] focus:border-[#B08D57] transition-colors"
               />
             </div>
@@ -153,7 +155,7 @@ export default function WorkerChangePasswordPage() {
                 ) : (
                   <KeyRound className="w-4 h-4 text-[#D8C29A]" />
                 )}
-                Update Password
+                {t('workerPortal.updatePasswordBtn')}
               </button>
             </div>
           </form>

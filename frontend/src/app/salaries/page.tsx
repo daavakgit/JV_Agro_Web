@@ -5,6 +5,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   Card,
   PageHeader,
@@ -102,6 +103,7 @@ const getCategoryLabel = (workerType?: string) =>
 
 export default function SalariesPage() {
   const prefersReduced = useReducedMotion();
+  const { t, tCategory, tWageType, tMethod } = useLanguage();
   const [periods, setPeriods] = useState<PayrollPeriodOption[]>([]);
   const [selectedPeriodIdx, setSelectedPeriodIdx] = useState(0);
   const [sheetStartDate, setSheetStartDate] = useState('');
@@ -531,11 +533,11 @@ export default function SalariesPage() {
         };
 
   return (
-    <AppLayout pageTitle="Weekly Salary Management">
+    <AppLayout pageTitle={t('salaries.pageTitle')}>
       <motion.div {...sectionAnim(0)}>
         <PageHeader
-          title="Weekly Salary Management"
-          description="Click any worker to inspect daily work records, salary & advance history, enter weekly salary, and confirm payment."
+          title={t('salaries.title')}
+          description={t('salaries.description')}
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
@@ -550,7 +552,7 @@ export default function SalariesPage() {
                 }
               >
                 <Wallet className="w-4 h-4" />
-                Weekly Salary Sheet
+                {t('salaries.title')}
               </Button>
               <Button
                 type="button"
@@ -564,7 +566,7 @@ export default function SalariesPage() {
                 }
               >
                 <History className="w-4 h-4" />
-                Payment History
+                {t('advances.paymentHistoryTitle')}
               </Button>
             </div>
           }
@@ -577,33 +579,33 @@ export default function SalariesPage() {
       {/* Colored Animated Summary Cards */}
       <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard
-          title="Paid This Week"
+          title={t('salaries.amountPaid')}
           value={formatCurrency(weekPaidTotal)}
           numericValue={weekPaidTotal}
           formatter={formatCurrency}
-          subtitle={sheetStartDate && sheetEndDate ? `${formatDate(sheetStartDate)} – ${formatDate(sheetEndDate)}` : 'Selected Week'}
+          subtitle={sheetStartDate && sheetEndDate ? `${formatDate(sheetStartDate)} – ${formatDate(sheetEndDate)}` : t('common.thisWeek')}
           icon={Wallet}
           accent="gold"
           variant="emerald"
           showSparkline
         />
         <StatCard
-          title="Outstanding Advance Balance"
+          title={t('salaries.totalOutstandingAdvance')}
           value={formatCurrency(totalOutstandingAcrossWorkers)}
           numericValue={totalOutstandingAcrossWorkers}
           formatter={formatCurrency}
-          subtitle="Live total across workers"
+          subtitle={t('advances.totalAcrossAllWorkers')}
           icon={HandCoins}
           accent="gold"
           variant="gold"
           showSparkline
         />
         <StatCard
-          title="Pending Salary Payouts"
+          title={t('dashboard.pendingSalaries')}
           value={readyWorkersCount}
           numericValue={readyWorkersCount}
           formatter={(v) => formatNumber(Math.round(v))}
-          subtitle={readyWorkersCount > 0 ? 'Click worker or Enter Salary' : 'All weekly work settled'}
+          subtitle={t('salaries.enterSalary')}
           icon={Users}
           accent="green"
           variant="deep-emerald"
@@ -624,15 +626,15 @@ export default function SalariesPage() {
                   </div>
                   <div>
                     <p className="text-[11px] uppercase tracking-wider text-[#6A7870] font-semibold">
-                      Salary Week (Monday – Sunday)
+                      {t('salaries.salaryWeek')}
                     </p>
                     <p className="text-sm sm:text-base font-bold text-[#0B2B20] mt-0.5">
                       {sheetStartDate && sheetEndDate
                         ? `${formatDate(sheetStartDate)} – ${formatDate(sheetEndDate)}`
-                        : 'Loading week...'}
+                        : t('common.loading')}
                       {periods[selectedPeriodIdx]?.isCurrentWeek && (
                         <span className="ml-2 inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-[#F6E6C6] border border-[#C5A46D]/45">
-                          Current Week
+                          {t('workerPortal.currentWeek')}
                         </span>
                       )}
                     </p>
@@ -645,21 +647,20 @@ export default function SalariesPage() {
                     variant="outline"
                     disabled={selectedPeriodIdx >= periods.length - 1}
                     onClick={() => handleSelectPeriodIndex(selectedPeriodIdx + 1)}
-                    title="Previous Week"
+                    title={t('common.previous')}
                   >
                     <ChevronLeft className="w-4 h-4" />
-                    Prev Week
+                    {t('common.previous')}
                   </Button>
 
                   <select
-                    aria-label="Select Salary Week"
+                    aria-label={t('salaries.salaryWeek')}
                     value={selectedPeriodIdx}
                     onChange={(e) => handleSelectPeriodIndex(Number(e.target.value))}
                     className="px-3.5 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-semibold focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 cursor-pointer"
                   >
                     {periods.map((p, idx) => (
                       <option key={p.weekStartDate} value={idx}>
-                        {p.isCurrentWeek ? 'Current Week: ' : ''}
                         {formatDate(p.weekStartDate)} – {formatDate(p.weekEndDate)}
                       </option>
                     ))}
@@ -670,9 +671,9 @@ export default function SalariesPage() {
                     variant="outline"
                     disabled={selectedPeriodIdx <= 0}
                     onClick={() => handleSelectPeriodIndex(selectedPeriodIdx - 1)}
-                    title="Next Week"
+                    title={t('common.next')}
                   >
-                    Next Week
+                    {t('common.next')}
                     <ChevronRight className="w-4 h-4" />
                   </Button>
                 </div>
@@ -684,11 +685,11 @@ export default function SalariesPage() {
           <motion.div {...sectionAnim(0.15)}>
             <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] bg-white shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
               {loading || sheetLoading ? (
-                <LoadingState message="Loading active workers..." />
+                <LoadingState message={t('salaries.loadingSalaries')} />
               ) : sheetRows.length === 0 ? (
                 <EmptyState
-                  title="No active workers found"
-                  description="Enroll male or female workers in the Workers page to manage weekly salaries."
+                  title={t('workers.noWorkers')}
+                  description={t('workers.noWorkersDesc')}
                 />
               ) : (
                 <>
@@ -696,11 +697,11 @@ export default function SalariesPage() {
                     <table className="w-full text-sm border-collapse">
                       <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                         <tr>
-                          <th className="text-left px-6 py-4 font-semibold">Worker Name</th>
-                          <th className="text-left px-4 py-4 font-semibold">Category</th>
-                          <th className="text-right px-4 py-4 font-semibold">Advance Balance</th>
-                          <th className="text-center px-4 py-4 font-semibold">Salary Status</th>
-                          <th className="text-right px-6 py-4 font-semibold">Actions</th>
+                          <th className="text-left px-6 py-4 font-semibold">{t('salaries.workerName')}</th>
+                          <th className="text-left px-4 py-4 font-semibold">{t('salaries.category')}</th>
+                          <th className="text-right px-4 py-4 font-semibold">{t('salaries.advanceBalance')}</th>
+                          <th className="text-center px-4 py-4 font-semibold">{t('salaries.salaryStatus')}</th>
+                          <th className="text-right px-6 py-4 font-semibold">{t('common.actions')}</th>
                         </tr>
                       </thead>
                       <tbody
@@ -754,10 +755,10 @@ export default function SalariesPage() {
                               <td className="px-4 py-4">
                                 <div className="flex flex-col items-start gap-1">
                                   <Badge variant={row.workerType === 'MALE' ? 'green' : 'gold'}>
-                                    {getCategoryLabel(row.workerType)}
+                                    {tCategory(row.workerType)}
                                   </Badge>
                                   <span className="text-xs text-[#6A7870]">
-                                    {getWorkerWageLabel(row.wageCalculationType)}
+                                    {tWageType(row.wageCalculationType)}
                                   </span>
                                 </div>
                               </td>
@@ -813,7 +814,7 @@ export default function SalariesPage() {
                                     className="hover:border-[#176B45]/35"
                                   >
                                     <Eye className="w-3.5 h-3.5 text-[#176B45]" />
-                                    View Salary Details
+                                    {t('salaries.viewSalaryDetails')}
                                   </Button>
 
                                   <Button
@@ -822,7 +823,7 @@ export default function SalariesPage() {
                                     onClick={() => openWorkerHistory(row.workerId)}
                                   >
                                     <History className="w-3.5 h-3.5" />
-                                    Payment History
+                                    {t('advances.ledger')}
                                   </Button>
 
                                   {row.rowState === 'READY' && (
@@ -832,7 +833,7 @@ export default function SalariesPage() {
                                       className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] border border-[#C5A46D]/40 shadow-sm hover:shadow-md hover:-translate-y-0.5"
                                     >
                                       <Wallet className="w-3.5 h-3.5 text-[#F6E6C6]" />
-                                      Enter Salary
+                                      {t('salaries.enterSalary')}
                                     </Button>
                                   )}
 
@@ -847,7 +848,7 @@ export default function SalariesPage() {
                                       }}
                                       className="hover:-translate-y-0.5"
                                     >
-                                      Pay Salary
+                                      {t('salaries.paySalary')}
                                     </Button>
                                   )}
 
@@ -858,7 +859,7 @@ export default function SalariesPage() {
                                       onClick={() => openReceiptById(latestSlip)}
                                     >
                                       <Printer className="w-3.5 h-3.5" />
-                                      View Receipt
+                                      {t('salaries.viewReceipt')}
                                     </Button>
                                   )}
                                 </div>
@@ -1110,13 +1111,13 @@ export default function SalariesPage() {
                 <table className="w-full text-sm border-collapse">
                   <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                     <tr>
-                      <th className="text-left px-5 py-3.5 font-semibold">Date</th>
-                      <th className="text-left px-5 py-3.5 font-semibold">Worker</th>
-                      <th className="text-left px-5 py-3.5 font-semibold">Transaction Type</th>
-                      <th className="text-right px-5 py-3.5 font-semibold">Amount</th>
-                      <th className="text-left px-5 py-3.5 font-semibold">Payment Method</th>
-                      <th className="text-left px-5 py-3.5 font-semibold">Notes</th>
-                      <th className="text-right px-5 py-3.5 font-semibold">Receipt</th>
+                      <th className="text-left px-5 py-3.5 font-semibold">{t('common.date')}</th>
+                      <th className="text-left px-5 py-3.5 font-semibold">{t('workers.workerName')}</th>
+                      <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.transactionType')}</th>
+                      <th className="text-right px-5 py-3.5 font-semibold">{t('common.amount')}</th>
+                      <th className="text-left px-5 py-3.5 font-semibold">{t('salaries.paymentMethod')}</th>
+                      <th className="text-left px-5 py-3.5 font-semibold">{t('common.notes')}</th>
+                      <th className="text-right px-5 py-3.5 font-semibold">{t('common.receipt')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EAECE6] bg-white">
@@ -1139,7 +1140,7 @@ export default function SalariesPage() {
                           {formatCurrency(tx.amount)}
                         </td>
                         <td className="px-5 py-3.5">
-                          <Badge variant="neutral">{formatPaymentMethod(tx.paymentMethod)}</Badge>
+                          <Badge variant="neutral">{tMethod(tx.paymentMethod)}</Badge>
                         </td>
                         <td className="px-5 py-3.5 text-xs text-[#6A7870] max-w-[240px] truncate">
                           {tx.notes || '-'}

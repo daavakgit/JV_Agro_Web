@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { cn } from '@/lib/utils';
 import {
   LayoutDashboard,
@@ -43,6 +45,7 @@ export function WorkerLayout({
   pageTitle?: string;
 }) {
   const { user, loading, logout, isWorker } = useAuth();
+  const { t, tRole } = useLanguage();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -71,10 +74,19 @@ export function WorkerLayout({
     );
   }
 
+  const resolvedNav = WORKER_NAV_ITEMS.find((item) => item.href === pathname);
+  const navLabelMap: Record<string, string> = {
+    '/worker/dashboard': t('nav.workerDashboard'),
+    '/worker/work-logs': t('nav.workerWorkLog'),
+    '/worker/salaries': t('nav.workerSalary'),
+    '/worker/advances': t('nav.workerAdvances'),
+    '/worker/profile': t('nav.workerProfile'),
+    '/worker/change-password': t('nav.workerChangePassword'),
+  };
   const resolvedTitle =
+    (resolvedNav && navLabelMap[resolvedNav.href]) ||
     pageTitle ||
-    WORKER_NAV_ITEMS.find((item) => item.href === pathname)?.label ||
-    'My Worker Portal';
+    t('brand.workerPortalTitle');
 
   return (
     <div className="min-h-screen bg-[#F5F3ED] flex text-[#242923]">
@@ -115,7 +127,7 @@ export function WorkerLayout({
                 J&amp;V Agro
               </h2>
               <p className="text-[9.5px] font-medium uppercase tracking-[0.22em] text-[#B08D57] truncate mt-1">
-                Employee Portal
+                {t('brand.workerPortal')}
               </p>
             </div>
           </Link>
@@ -132,11 +144,12 @@ export function WorkerLayout({
         {/* Navigation Links */}
         <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto overscroll-contain">
           <p className="px-3.5 pb-2 text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#85877F]">
-            Workspace
+            {t('nav.workspace')}
           </p>
           {WORKER_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
+            const itemLabel = navLabelMap[item.href] || item.label;
             return (
               <Link
                 key={item.href}
@@ -170,7 +183,7 @@ export function WorkerLayout({
                       )}
                     />
                     <span className={cn('truncate', isActive ? 'font-medium' : 'font-normal')}>
-                      {item.label}
+                      {itemLabel}
                     </span>
                   </div>
                   {isActive && <ChevronRight className="relative z-10 w-3.5 h-3.5 text-[#B08D57]" />}
@@ -188,15 +201,15 @@ export function WorkerLayout({
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] text-[#C8BEB0] hover:text-[#F5F3ED] hover:bg-white/[0.05] transition-colors duration-250"
           >
             <LogOut className="w-[17px] h-[17px] shrink-0 stroke-[1.65] text-[#B08D57]" />
-            <span>Logout</span>
+            <span>{t('common.logout')}</span>
           </button>
 
           <div className="px-3.5 pt-2.5 border-t border-white/[0.06]">
             <p className="text-[10px] tracking-[0.14em] uppercase text-[#85877F]">
-              J&amp;V Agro Industries
+              {t('brand.name')}
             </p>
             <p className="text-[10.5px] italic text-[#D8C29A]/70 mt-0.5">
-              Rooted in Tradition. Built on Trust.
+              {t('brand.tagline')}
             </p>
           </div>
         </div>
@@ -217,7 +230,7 @@ export function WorkerLayout({
             </button>
             <div className="min-w-0">
               <p className="hidden sm:block text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#85877F]">
-                J&amp;V Agro Industries
+                {t('brand.name')}
               </p>
               <h1 className="text-base sm:text-[17px] font-semibold text-[#242923] tracking-[-0.015em] truncate">
                 {resolvedTitle}
@@ -225,8 +238,9 @@ export function WorkerLayout({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4">
-            <div className="hidden sm:flex items-center gap-3 pl-4 border-l border-[#E8E3D9]">
+          <div className="flex items-center gap-2.5 sm:gap-3.5">
+            <LanguageSwitcher variant="worker" />
+            <div className="hidden sm:flex items-center gap-3 pl-3.5 border-l border-[#E8E3D9]">
               <div className="text-right">
                 <p className="text-[13px] font-semibold text-[#242923] leading-tight">
                   {user.name}
@@ -234,7 +248,7 @@ export function WorkerLayout({
                 <p className="text-[11px] text-[#85877F] mt-0.5">
                   @{user.username} <span className="text-[#B08D57] mx-1">•</span>{' '}
                   <span className="uppercase tracking-[0.1em] text-[10px] font-medium">
-                    Worker
+                    {tRole(user.role)}
                   </span>
                 </p>
               </div>

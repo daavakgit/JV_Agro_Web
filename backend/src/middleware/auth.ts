@@ -6,11 +6,14 @@ import { userService } from '../services/user.service.js';
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 import {
-  ADMIN_COOKIE_NAME,
-  WORKER_COOKIE_NAME,
-  getRequestedPortal,
-  parseCookies,
+  getBrowserSecret,
+  getCsrfTokenFromRequest,
+  getSessionRefFromRequest,
+  timingSafeEqualStr,
 } from '../utils/authCookies.js';
+import { sessionService } from '../services/session.service.js';
+
+const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export const authenticateJwt = async (
   req: AuthenticatedRequest,
@@ -18,35 +21,56 @@ export const authenticateJwt = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    let token: string | undefined;
+    let userId: string | null = null;
+    let sessionId: string | undefined;
+    let csrfToken: string | undefined;
+
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.substring(7);
+      // Non-browser CLI / API client compatibility
+      const token = authHeader.substring(7);
+      const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string; username: string };
+      userId = decoded.id;
     } else {
-      const cookies = parseCookies(req.headers.cookie);
-      const portal = getRequestedPortal(req);
-      // X-JV-Portal ONLY selects which HttpOnly cookie to read; real role is ALWAYS verified from DB.
-      if (portal === 'worker') {
-        token = cookies[WORKER_COOKIE_NAME];
-      } else if (portal === 'admin') {
-        token = cookies[ADMIN_COOKIE_NAME];
-      } else {
-        const hasAdmin = Boolean(cookies[ADMIN_COOKIE_NAME]);
-        const hasWorker = Boolean(cookies[WORKER_COOKIE_NAME]);
-        if (hasAdmin && !hasWorker) token = cookies[ADMIN_COOKIE_NAME];
-        else if (hasWorker && !hasAdmin) token = cookies[WORKER_COOKIE_NAME];
-        // If both cookies exist and no portal header was sent, refuse to guess to avoid cross-portal bleed
+      // Browser multi-tab split-token session:
+      // BOTH the HttpOnly browser cookie (`jv_browser_id`) AND the per-tab opaque `X-JV-Session-Ref` header are required.
+      const rawSessionRef = getSessionRefFromRequest(req);
+      const rawBrowserSecret = getBrowserSecret(req);
+      if (!rawSessionRef || !rawBrowserSecret) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication required. Valid tab session not found.',
+        });
+        return;
       }
+
+      const validated = await sessionService.validateSession(rawSessionRef, rawBrowserSecret);
+      if (!validated) {
+        res.status(401).json({
+          success: false,
+          message: 'Session expired, revoked, or bound to a different browser.',
+        });
+        return;
+      }
+
+      // CSRF protection for all state-changing requests authenticated via browser cookie + sessionRef
+      if (STATE_CHANGING_METHODS.has(req.method.toUpperCase())) {
+        const providedCsrf = getCsrfTokenFromRequest(req);
+        if (!providedCsrf || !timingSafeEqualStr(validated.csrfToken, providedCsrf)) {
+          res.status(403).json({
+            success: false,
+            message: 'CSRF token missing or invalid for this session.',
+          });
+          return;
+        }
+      }
+
+      userId = validated.userId;
+      sessionId = validated.id;
+      csrfToken = validated.csrfToken;
     }
 
-    if (!token) {
-      res.status(401).json({ success: false, message: 'Authentication required. No token provided.' });
-      return;
-    }
-
-    const decoded = jwt.verify(token, config.jwtSecret) as { id: string; role: string; username: string };
-
-    const user: any = await userService.findById(decoded.id);
+    const user: any = await userService.findById(userId);
     if (!user || user.status !== 'ACTIVE') {
       res.status(401).json({ success: false, message: 'Invalid token or inactive account.' });
       return;
@@ -85,6 +109,9 @@ export const authenticateJwt = async (
       workerId: user.workerId || null,
       mustChangePassword: Boolean(user.mustChangePassword),
     };
+
+    req.sessionId = sessionId;
+    req.csrfToken = csrfToken;
 
     next();
   } catch (error) {

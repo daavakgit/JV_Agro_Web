@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   WorkerCard,
   WorkerPageHeading,
@@ -15,6 +16,7 @@ import { AlertBanner } from '@/components/ui';
 import { UserCheck, Phone, Wallet, Calendar, ShieldCheck, IndianRupee } from 'lucide-react';
 
 export default function WorkerProfilePage() {
+  const { t, tStatus } = useLanguage();
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -37,23 +39,23 @@ export default function WorkerProfilePage() {
 
   const wageLabel =
     profile?.wageCalculationType === 'PUDI_COUNT'
-      ? 'Piece Rate (Per Pudi)'
+      ? t('workerPortal.pieceRatePerPudi')
       : profile?.wageCalculationType === 'DAILY_WAGE'
-      ? 'Daily Wage'
-      : 'Custom Rate';
+      ? t('common.dailyWage')
+      : t('common.customRate');
 
   const categoryLabel =
     profile?.workerType === 'MALE'
-      ? 'Male Worker'
+      ? t('workerPortal.maleWorker')
       : profile?.workerType === 'FEMALE'
-      ? 'Female Worker'
-      : 'Other';
+      ? t('workerPortal.femaleWorker')
+      : t('common.other');
 
   return (
-    <WorkerLayout pageTitle="My Profile">
+    <WorkerLayout pageTitle={t('nav.workerProfile')}>
       <WorkerPageHeading
-        title="My Worker Profile"
-        description="Read-only personal and wage information registered with J&V Agro Industries."
+        title={t('workerPortal.profileTitle')}
+        description={t('workerPortal.profileDesc')}
       />
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
@@ -81,14 +83,14 @@ export default function WorkerProfilePage() {
                   </h2>
                   {profile.username && (
                     <p className="text-xs text-[#B4B6AE] mt-0.5">
-                      Login Username: @{profile.username}
+                      {t('workerPortal.loginUsername')}: @{profile.username}
                     </p>
                   )}
                 </div>
               </div>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border border-[#D8C29A]/50 bg-white/[0.06] text-[#F5F3ED]">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#B08D57]" />
-                {profile.status}
+                {tStatus(profile.status)}
               </span>
             </div>
 
@@ -96,7 +98,7 @@ export default function WorkerProfilePage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl bg-[#F5F3ED] border border-[#E8E3D9]">
                   <p className="text-[10.5px] uppercase tracking-[0.14em] text-[#85877F] flex items-center gap-1.5 font-semibold">
-                    <UserCheck className="w-3.5 h-3.5 text-[#B08D57]" /> Worker ID
+                    <UserCheck className="w-3.5 h-3.5 text-[#B08D57]" /> {t('workerPortal.workerId')}
                   </p>
                   <p className="text-base font-semibold font-mono text-[#242923] mt-1.5">
                     {profile.workerCode}
@@ -105,38 +107,38 @@ export default function WorkerProfilePage() {
 
                 <div className="p-4 rounded-xl bg-[#F5F3ED] border border-[#E8E3D9]">
                   <p className="text-[10.5px] uppercase tracking-[0.14em] text-[#85877F] flex items-center gap-1.5 font-semibold">
-                    <Phone className="w-3.5 h-3.5 text-[#B08D57]" /> Phone Number
+                    <Phone className="w-3.5 h-3.5 text-[#B08D57]" /> {t('workerPortal.phoneNumber')}
                   </p>
                   <p className="text-base font-semibold text-[#242923] mt-1.5">{profile.phone}</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#F5F3ED] border border-[#E8E3D9]">
                   <p className="text-[10.5px] uppercase tracking-[0.14em] text-[#85877F] flex items-center gap-1.5 font-semibold">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#B08D57]" /> Category
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#B08D57]" /> {t('workerPortal.category')}
                   </p>
                   <p className="text-base font-semibold text-[#242923] mt-1.5">{categoryLabel}</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#F5F3ED] border border-[#E8E3D9]">
                   <p className="text-[10.5px] uppercase tracking-[0.14em] text-[#85877F] flex items-center gap-1.5 font-semibold">
-                    <Wallet className="w-3.5 h-3.5 text-[#B08D57]" /> Wage Structure
+                    <Wallet className="w-3.5 h-3.5 text-[#B08D57]" /> {t('workerPortal.wageStructure')}
                   </p>
                   <p className="text-base font-semibold text-[#242923] mt-1.5">{wageLabel}</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#FAF6EE] border border-[#D8C29A]">
                   <p className="text-[10.5px] uppercase tracking-[0.14em] text-[#B08D57] flex items-center gap-1.5 font-semibold">
-                    <IndianRupee className="w-3.5 h-3.5" /> Agreed Wage Rate
+                    <IndianRupee className="w-3.5 h-3.5" /> {t('workerPortal.agreedWageRate')}
                   </p>
                   <p className="text-base font-semibold text-[#242923] mt-1.5 tabular-nums">
                     {formatCurrency(profile.defaultRate)}
-                    {profile.wageCalculationType === 'PUDI_COUNT' ? ' /pudi' : ' /day'}
+                    {profile.wageCalculationType === 'PUDI_COUNT' ? ` /${t('common.pudi')}` : ` /${t('common.day')}`}
                   </p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#F5F3ED] border border-[#E8E3D9]">
                   <p className="text-[10.5px] uppercase tracking-[0.14em] text-[#85877F] flex items-center gap-1.5 font-semibold">
-                    <Calendar className="w-3.5 h-3.5 text-[#B08D57]" /> Joining Date
+                    <Calendar className="w-3.5 h-3.5 text-[#B08D57]" /> {t('workerPortal.joiningDate')}
                   </p>
                   <p className="text-base font-semibold text-[#242923] mt-1.5">
                     {formatDate(profile.joiningDate)}
@@ -146,7 +148,7 @@ export default function WorkerProfilePage() {
 
               <div className="pt-4 border-t border-[#E8E3D9] flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-[#85877F]">
-                  To update your phone number, wage rate, or employment details, please contact the Managing Director / Administrator.
+                  {t('workerPortal.contactAdminNote')}
                 </p>
                 <WorkerStatusBadge status={profile.status} />
               </div>

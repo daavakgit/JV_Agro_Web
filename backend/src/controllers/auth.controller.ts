@@ -8,12 +8,14 @@ import { AuthenticatedRequest } from '../types/index.js';
 import dbManager from '../lib/db.js';
 import prisma from '../lib/prisma.js';
 import {
-  ADMIN_COOKIE_NAME,
-  WORKER_COOKIE_NAME,
-  clearPortalSessionCookie,
-  getRequestedPortal,
-  setPortalSessionCookie,
+  clearLegacyPortalCookies,
+  ensureBrowserSecret,
+  getBrowserSecret,
+  getCsrfTokenFromRequest,
+  getSessionRefFromRequest,
+  timingSafeEqualStr,
 } from '../utils/authCookies.js';
+import { sessionService } from '../services/session.service.js';
 
 export const loginSchema = z.object({
   identifier: z.string().min(1, 'Email or username is required'),
@@ -24,6 +26,10 @@ export const loginSchema = z.object({
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+});
+
+export const updateLanguageSchema = z.object({
+  language: z.enum(['en', 'ta']),
 });
 
 export class AuthController {
@@ -76,7 +82,19 @@ export class AuthController {
         return;
       }
 
-      // Generate JWT
+      // Bind a brand-new server-side UserSession to this tab's opaque sessionRef + HttpOnly browser cookie.
+      // Never overwrites any other tab's session (supports unlimited simultaneous Admin/Staff/Worker users).
+      const browserSecret = ensureBrowserSecret(req, res);
+      clearLegacyPortalCookies(req, res);
+      const createdSession = await sessionService.createSession({
+        userId: user.id,
+        browserSecret,
+        rememberMe: Boolean(rememberMe),
+        userAgent: req.headers['user-agent'],
+      });
+
+      // Keep optional Bearer JWT ONLY for non-browser CLI/API clients; browser tabs rely strictly on
+      // opaque sessionRef + HttpOnly jv_browser_id cookie + per-session CSRF token.
       const expiresIn = rememberMe ? '30d' : config.jwtExpiresIn;
       const token = jwt.sign(
         {
@@ -91,12 +109,12 @@ export class AuthController {
 
       await userService.updateLastLogin(user.id);
 
-      // Set isolated role-specific HttpOnly cookie (Admin & Worker cookies never overwrite each other)
-      setPortalSessionCookie(req, res, user.role, token, Boolean(rememberMe));
-
       res.status(200).json({
         success: true,
         message: 'Login successful',
+        sessionRef: createdSession.sessionRef,
+        csrfToken: createdSession.csrfToken,
+        expiresAt: createdSession.expiresAt,
         token,
         user: {
           id: user.id,
@@ -108,6 +126,7 @@ export class AuthController {
           status: user.status,
           workerId: (user as any).workerId || null,
           mustChangePassword: Boolean((user as any).mustChangePassword),
+          preferredLanguage: (user as any).preferredLanguage === 'ta' ? 'ta' : 'en',
         },
       });
     } catch (error: any) {
@@ -128,7 +147,14 @@ export class AuthController {
       }
 
       const { passwordHash: _, ...safeUser } = user as any;
-      res.status(200).json({ success: true, user: safeUser });
+      res.status(200).json({
+        success: true,
+        user: {
+          ...safeUser,
+          preferredLanguage: safeUser.preferredLanguage === 'ta' ? 'ta' : 'en',
+        },
+        ...(req.csrfToken ? { csrfToken: req.csrfToken } : {}),
+      });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
     }
@@ -165,6 +191,23 @@ export class AuthController {
     }
   }
 
+  async updateLanguage(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+      const language: 'en' | 'ta' = req.body.language === 'ta' ? 'ta' : 'en';
+      await userService.update(req.user.id, { preferredLanguage: language });
+      res.status(200).json({
+        success: true,
+        preferredLanguage: language,
+      });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  }
+
   async forgotPassword(req: Request, res: Response): Promise<void> {
     try {
       const { email } = req.body;
@@ -181,15 +224,21 @@ export class AuthController {
   }
 
   async logout(req: Request, res: Response): Promise<void> {
-    const portal = getRequestedPortal(req);
-    if (portal === 'worker') {
-      clearPortalSessionCookie(req, res, WORKER_COOKIE_NAME);
-    } else if (portal === 'admin') {
-      clearPortalSessionCookie(req, res, ADMIN_COOKIE_NAME);
-    } else {
-      // Legacy logout without portal header clears both safely
-      clearPortalSessionCookie(req, res, ADMIN_COOKIE_NAME);
-      clearPortalSessionCookie(req, res, WORKER_COOKIE_NAME);
+    const rawRef = getSessionRefFromRequest(req);
+    const rawBrowser = getBrowserSecret(req);
+    if (rawRef && rawBrowser) {
+      const validated = await sessionService.validateSession(rawRef, rawBrowser);
+      if (validated) {
+        const providedCsrf = getCsrfTokenFromRequest(req);
+        if (!providedCsrf || !timingSafeEqualStr(validated.csrfToken, providedCsrf)) {
+          res.status(403).json({
+            success: false,
+            message: 'Invalid or missing CSRF token for logout.',
+          });
+          return;
+        }
+        await sessionService.revokeById(validated.id);
+      }
     }
     res.status(200).json({ success: true, message: 'Logged out successfully' });
   }

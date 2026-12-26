@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -89,6 +90,7 @@ const DATE_PRESETS: { value: DatePreset; label: string }[] = [
 
 export default function WorkersPage() {
   const { isAdmin } = useAuth();
+  const { t, tCategory, tStatus, tWageType } = useLanguage();
   const [workers, setWorkers] = useState<any[]>([]);
   const [salarySummary, setSalarySummary] = useState<any>(null);
   const [workTypes, setWorkTypes] = useState<WorkTypeItem[]>([]);
@@ -705,10 +707,10 @@ export default function WorkersPage() {
   };
 
   return (
-    <AppLayout pageTitle="Workforce & Daily Attendance">
+    <AppLayout pageTitle={t('workers.pageTitle')}>
       <PageHeader
-        title="Workforce & Daily Attendance"
-        description="View workforce directory, log daily piece-rate or daily-wage attendance, and inspect per-worker salary summaries."
+        title={t('workers.title')}
+        description={t('workers.description')}
         actions={
           <>
             {isAdmin && (
@@ -720,12 +722,12 @@ export default function WorkersPage() {
                 }}
               >
                 <Settings2 className="w-4 h-4" />
-                Manage Work Types
+                {t('workers.manageWorkTypes')}
               </Button>
             )}
             <Button onClick={openAdd}>
               <Plus className="w-4 h-4" />
-              Add Worker
+              {t('workers.addWorker')}
             </Button>
           </>
         }
@@ -744,7 +746,7 @@ export default function WorkersPage() {
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-[#245C3A] flex items-center gap-1.5 mb-2">
               <Calendar className="w-3.5 h-3.5" />
-              Salary Summary Period (Calculated from Saved Work Logs)
+              {t('workers.title')}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {DATE_PRESETS.map((p) => (
@@ -757,7 +759,17 @@ export default function WorkersPage() {
                       : 'bg-[#F8F7F0] text-[#7A857D] border-[#E5E9E2] hover:text-[#202B24]'
                   }`}
                 >
-                  {p.label}
+                  {p.value === 'ALL'
+                    ? t('common.allTime')
+                    : p.value === 'TODAY'
+                    ? t('common.today')
+                    : p.value === 'THIS_WEEK'
+                    ? t('common.thisWeek')
+                    : p.value === 'THIS_MONTH'
+                    ? t('common.thisMonth')
+                    : p.value === 'LAST_MONTH'
+                    ? t('common.lastMonth')
+                    : t('common.customDates')}
                 </button>
               ))}
             </div>
@@ -766,14 +778,14 @@ export default function WorkersPage() {
           {summaryPreset === 'CUSTOM' && (
             <div className="flex flex-wrap items-end gap-2">
               <Input
-                label="From"
+                label={t('common.startDate')}
                 type="date"
                 value={summaryStart}
                 onChange={(e) => setSummaryStart(e.target.value)}
                 className="w-40"
               />
               <Input
-                label="To"
+                label={t('common.endDate')}
                 type="date"
                 value={summaryEnd}
                 onChange={(e) => setSummaryEnd(e.target.value)}
@@ -783,7 +795,7 @@ export default function WorkersPage() {
                 size="sm"
                 onClick={() => fetchSalarySummary('CUSTOM', summaryStart, summaryEnd)}
               >
-                Apply
+                {t('common.filter')}
               </Button>
             </div>
           )}
@@ -793,30 +805,28 @@ export default function WorkersPage() {
       {/* Top Workforce & Salary Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
         <StatCard
-          title="Total Workforce"
+          title={t('workers.totalWorkforce')}
           value={totalWorkforce}
-          subtitle="Enrolled workers"
           icon={Users}
           accent="dark"
         />
         <StatCard
-          title="Total Male Workers"
+          title={t('workers.totalMaleWorkers')}
           value={maleCount}
-          subtitle="Piece-rate wage system"
+          subtitle={t('common.pieceRate')}
           icon={HardHat}
           accent="green"
         />
         <StatCard
-          title="Total Female Workers"
+          title={t('workers.totalFemaleWorkers')}
           value={femaleCount}
-          subtitle="Daily-wage system"
+          subtitle={t('common.dailyWage')}
           icon={HardHat}
           accent="gold"
         />
         <StatCard
-          title="Total Outstanding Advance"
+          title={t('workers.totalOutstandingAdvance')}
           value={formatCurrency(totalOutstandingAdv)}
-          subtitle="Recoverable advance balance"
           icon={HandCoins}
           accent="red"
         />
@@ -828,13 +838,13 @@ export default function WorkersPage() {
           <div className="flex items-start justify-between gap-4 mb-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#245C3A]">
-                Total Male Salary (Piece-Rate Logs)
+                {t('workers.totalMaleSalary')}
               </p>
               <p className="text-2xl font-bold text-[#202B24] mt-1">
                 {formatCurrency(maleSal.earned)}
               </p>
               <p className="text-xs text-[#7A857D] mt-0.5">
-                From {formatNumber(maleSal.totalUnits)} logged units across {maleCount} male worker(s)
+                {formatNumber(maleSal.totalUnits)} • {maleCount}
               </p>
             </div>
             <div className="p-2.5 rounded-xl bg-[#245C3A]/10 text-[#245C3A]">
@@ -843,15 +853,15 @@ export default function WorkersPage() {
           </div>
           <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#E5E9E2] text-xs">
             <div>
-              <p className="text-[#7A857D]">Earned Salary</p>
+              <p className="text-[#7A857D]">{t('workerPortal.earnedAmount')}</p>
               <p className="font-bold text-[#202B24] mt-0.5">{formatCurrency(maleSal.earned)}</p>
             </div>
             <div>
-              <p className="text-[#7A857D]">Paid Salary</p>
+              <p className="text-[#7A857D]">{t('common.paid')}</p>
               <p className="font-bold text-emerald-700 mt-0.5">{formatCurrency(maleSal.paid)}</p>
             </div>
             <div>
-              <p className="text-[#7A857D]">Pending Salary</p>
+              <p className="text-[#7A857D]">{t('common.pending')}</p>
               <p className="font-bold text-red-700 mt-0.5">{formatCurrency(maleSal.pending)}</p>
             </div>
           </div>
@@ -861,13 +871,13 @@ export default function WorkersPage() {
           <div className="flex items-start justify-between gap-4 mb-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#9B7523]">
-                Total Female Salary (Daily-Wage Logs)
+                {t('workers.totalFemaleSalary')}
               </p>
               <p className="text-2xl font-bold text-[#202B24] mt-1">
                 {formatCurrency(femaleSal.earned)}
               </p>
               <p className="text-xs text-[#7A857D] mt-0.5">
-                From {formatNumber(femaleSal.totalUnits)} logged days across {femaleCount} female worker(s)
+                {formatNumber(femaleSal.totalUnits)} • {femaleCount}
               </p>
             </div>
             <div className="p-2.5 rounded-xl bg-[#D4A84B]/15 text-[#9B7523]">
@@ -876,15 +886,15 @@ export default function WorkersPage() {
           </div>
           <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#E5E9E2] text-xs">
             <div>
-              <p className="text-[#7A857D]">Earned Salary</p>
+              <p className="text-[#7A857D]">{t('workerPortal.earnedAmount')}</p>
               <p className="font-bold text-[#202B24] mt-0.5">{formatCurrency(femaleSal.earned)}</p>
             </div>
             <div>
-              <p className="text-[#7A857D]">Paid Salary</p>
+              <p className="text-[#7A857D]">{t('common.paid')}</p>
               <p className="font-bold text-emerald-700 mt-0.5">{formatCurrency(femaleSal.paid)}</p>
             </div>
             <div>
-              <p className="text-[#7A857D]">Pending Salary</p>
+              <p className="text-[#7A857D]">{t('common.pending')}</p>
               <p className="font-bold text-red-700 mt-0.5">{formatCurrency(femaleSal.pending)}</p>
             </div>
           </div>
@@ -901,7 +911,7 @@ export default function WorkersPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleWorkerSearch()}
-              placeholder="Search worker name or phone..."
+              placeholder={t('workers.searchPlaceholder')}
               className="w-full pl-10 pr-4 py-2 text-sm border border-[#E5E9E2] rounded-lg focus:outline-none focus:border-[#245C3A]"
             />
           </div>
@@ -913,13 +923,13 @@ export default function WorkersPage() {
             }}
             className="px-3.5 py-2 text-sm border border-[#E5E9E2] rounded-lg bg-white text-[#202B24]"
           >
-            <option value="">All Categories</option>
-            <option value="MALE">Male Workers</option>
-            <option value="FEMALE">Female Workers</option>
-            <option value="OTHER">Other</option>
+            <option value="">{t('workers.allCategories')}</option>
+            <option value="MALE">{t('common.male')}</option>
+            <option value="FEMALE">{t('common.female')}</option>
+            <option value="OTHER">{t('common.other')}</option>
           </select>
           <Button variant="secondary" onClick={handleWorkerSearch}>
-            Search
+            {t('common.search')}
           </Button>
         </div>
       </Card>
@@ -927,14 +937,14 @@ export default function WorkersPage() {
       {/* Simplified Minimal Worker List Table */}
       <Card className="overflow-hidden">
         {loading ? (
-          <LoadingState message="Loading workers..." />
+          <LoadingState message={t('workers.loadingWorkers')} />
         ) : workers.length === 0 ? (
           <EmptyState
-            title="No workers enrolled"
-            description="Add your male and female processing workers to track daily work and weekly salaries."
+            title={t('workers.noWorkers')}
+            description={t('workers.noWorkersDesc')}
             action={
               <Button onClick={openAdd}>
-                <Plus className="w-4 h-4" /> Add Worker
+                <Plus className="w-4 h-4" /> {t('workers.addWorker')}
               </Button>
             }
           />
@@ -944,10 +954,10 @@ export default function WorkersPage() {
             <table className="w-full text-sm">
               <thead className="bg-[#F8F7F0] text-xs uppercase text-[#7A857D] border-b border-[#E5E9E2]">
                 <tr>
-                  <th className="text-left px-6 py-3.5 font-semibold">Worker Name</th>
-                  <th className="text-left px-6 py-3.5 font-semibold">Category</th>
-                  <th className="text-right px-6 py-3.5 font-semibold">Outstanding Advance</th>
-                  <th className="text-right px-6 py-3.5 font-semibold">Advance History &amp; Details</th>
+                  <th className="text-left px-6 py-3.5 font-semibold">{t('workers.workerName')}</th>
+                  <th className="text-left px-6 py-3.5 font-semibold">{t('workers.category')}</th>
+                  <th className="text-right px-6 py-3.5 font-semibold">{t('workers.outstandingAdvance')}</th>
+                  <th className="text-right px-6 py-3.5 font-semibold">{t('workers.viewDetails')}</th>
                 </tr>
               </thead>
               <tbody
@@ -975,7 +985,7 @@ export default function WorkersPage() {
                             : 'neutral'
                         }
                       >
-                        {w.workerType}
+                        {tCategory(w.workerType)}
                       </Badge>
                     </td>
                     <td className="px-6 py-4 text-right font-bold">
@@ -998,10 +1008,10 @@ export default function WorkersPage() {
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-[#9B7523] bg-[#D4A84B]/15 hover:bg-[#D4A84B]/25 transition-colors"
                         >
                           <HandCoins className="w-3.5 h-3.5" />
-                          Advance History
+                          {t('advances.ledger')}
                         </button>
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#7A857D] group-hover:text-[#245C3A] transition-colors">
-                          <span className="hidden sm:inline">View Details</span>
+                          <span className="hidden sm:inline">{t('workers.viewDetails')}</span>
                           <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                         </span>
                       </div>
@@ -1059,10 +1069,10 @@ export default function WorkersPage() {
                   <span className="text-[#6A7870] block">Category &amp; Status</span>
                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                     <Badge variant={viewing.workerType === 'MALE' ? 'green' : 'gold'}>
-                      {viewing.workerType}
+                      {tCategory(viewing.workerType)}
                     </Badge>
                     <Badge variant={viewing.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                      {viewing.status}
+                      {tStatus(viewing.status)}
                     </Badge>
                   </div>
                 </div>
@@ -1083,11 +1093,11 @@ export default function WorkersPage() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button size="sm" onClick={() => openWorkLog(viewing)}>
                   <ClipboardList className="w-3.5 h-3.5" />
-                  Log Work / Attendance
+                  {t('workers.logWork')}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => openEdit(viewing)}>
                   <Pencil className="w-3.5 h-3.5" />
-                  Edit
+                  {t('common.edit')}
                 </Button>
                 <Button
                   size="sm"
@@ -1111,7 +1121,7 @@ export default function WorkersPage() {
                     : 'border-transparent text-[#6A7870] hover:text-[#0B2B20]'
                 }`}
               >
-                Work Logs ({viewing.workLogs?.length || 0})
+                {t('workers.workLogsTab')} ({viewing.workLogs?.length || 0})
               </button>
               <button
                 type="button"
@@ -1122,7 +1132,7 @@ export default function WorkersPage() {
                     : 'border-transparent text-[#6A7870] hover:text-[#0B2B20]'
                 }`}
               >
-                Additional Info
+                {t('workers.additionalInfoTab')}
               </button>
             </div>
 

@@ -9,10 +9,13 @@ import { BrandLogo } from '@/components/brand/BrandLogo';
 import { FloatingBotanicals } from '@/components/cinematic/FloatingBotanicals';
 import { MagneticWrapper } from '@/components/cinematic/MagneticButton';
 import { Button, Input, Modal, AlertBanner } from '@/components/ui';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
+import { useLanguage } from '@/context/LanguageContext';
 import { Eye, EyeOff, Lock, User, ArrowRight, ArrowLeft, Loader2 } from 'lucide-react';
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { t } = useLanguage();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -36,8 +39,10 @@ export default function LoginPage() {
         password,
         rememberMe,
       });
-      if (res.data?.success && res.data?.user) {
-        login(res.data.user);
+      if (res.data?.success && res.data?.sessionRef && res.data?.csrfToken && res.data?.user) {
+        login(res.data.sessionRef, res.data.csrfToken, res.data.user);
+      } else {
+        setError(t('auth.loginFailed'));
       }
     } catch (err: any) {
       setError(getErrorMessage(err));
@@ -89,15 +94,16 @@ export default function LoginPage() {
         <FloatingBotanicals variant="login" />
       </div>
 
-      {/* Subtle Top-Left Return Link */}
+      {/* Subtle Top-Left Return Link + Top-Right Language Switcher */}
       <div className="relative z-10 max-w-7xl mx-auto w-full px-5 sm:px-8 pt-5 flex items-center justify-between">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium text-[#F4F7F5]/85 hover:text-white bg-[#0A2E22]/50 hover:bg-[#0A2E22]/85 backdrop-blur-md border border-white/15 transition-all"
         >
           <ArrowLeft className="w-3.5 h-3.5 text-[#8BEA38]" />
-          <span>Back to Home</span>
+          <span>{t('auth.backToHome')}</span>
         </Link>
+        <LanguageSwitcher variant="login" />
       </div>
 
       {/* Centered Frosted White-Mint Login Card with Luminous Emerald Halo */}
@@ -120,10 +126,10 @@ export default function LoginPage() {
               <BrandLogo variant="dark" size="lg" />
 
               <h1 className="mt-5 text-[25px] sm:text-[27px] font-bold text-[#0F2419] tracking-tight leading-tight">
-                Welcome Back!
+                {t('auth.welcomeBack')}
               </h1>
               <p className="text-[12.5px] sm:text-[13px] font-medium text-[#3B5245] mt-1">
-                Sign in to continue to your account
+                {t('auth.signInSubtitle')}
               </p>
             </div>
 
@@ -145,8 +151,8 @@ export default function LoginPage() {
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Username / Email"
-                  aria-label="Username or Email"
+                  placeholder={t('auth.identifierPlaceholder')}
+                  aria-label={t('auth.identifierLabel')}
                   className="w-full pl-10 pr-4 py-2.5 sm:py-3 text-[13.5px] bg-[#F4F6F5] border border-[#E2E8E4] rounded-xl text-[#0F2419] placeholder:text-[#63786C] shadow-[inset_0_1px_2px_rgba(10,40,24,0.03)] focus:outline-none focus:bg-white focus:border-[#0EA45C] focus:ring-4 focus:ring-[#00C878]/20 transition-all"
                 />
               </motion.div>
@@ -162,8 +168,8 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password"
-                  aria-label="Password"
+                  placeholder={t('auth.passwordPlaceholder')}
+                  aria-label={t('auth.passwordLabel')}
                   className="w-full pl-10 pr-10 py-2.5 sm:py-3 text-[13.5px] bg-[#F4F6F5] border border-[#E2E8E4] rounded-xl text-[#0F2419] placeholder:text-[#63786C] shadow-[inset_0_1px_2px_rgba(10,40,24,0.03)] focus:outline-none focus:bg-white focus:border-[#0EA45C] focus:ring-4 focus:ring-[#00C878]/20 transition-all"
                 />
                 <button
@@ -185,7 +191,7 @@ export default function LoginPage() {
                     onChange={(e) => setRememberMe(e.target.checked)}
                     className="w-3.5 h-3.5 rounded-[4px] border border-[#5B7265] accent-[#0D8A56] cursor-pointer"
                   />
-                  <span>Remember Me</span>
+                  <span>{t('auth.rememberMe')}</span>
                 </label>
 
                 <button
@@ -196,7 +202,7 @@ export default function LoginPage() {
                   }}
                   className="font-semibold text-[#0F8C56] hover:text-[#075C38] hover:underline transition-colors"
                 >
-                  Forgot Password?
+                  {t('auth.forgotPassword')}
                 </button>
               </div>
 
@@ -211,11 +217,11 @@ export default function LoginPage() {
                     {loading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Signing In...</span>
+                        <span>{t('auth.signingIn')}</span>
                       </>
                     ) : (
                       <>
-                        <span>Sign In</span>
+                        <span>{t('auth.signIn')}</span>
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
@@ -226,7 +232,7 @@ export default function LoginPage() {
 
             {/* Card Footer Copyright */}
             <p className="mt-6 text-center text-[10.5px] font-medium text-[#4D6356]">
-              © {new Date().getFullYear()} J&amp;V Agro Industries
+              {t('brand.copyright', { year: new Date().getFullYear() })}
             </p>
           </motion.div>
         </div>
@@ -238,32 +244,32 @@ export default function LoginPage() {
       <Modal
         isOpen={forgotOpen}
         onClose={() => setForgotOpen(false)}
-        title="Password Recovery"
-        subtitle="Request a password reset from your system administrator"
+        title={t('auth.resetPasswordTitle')}
+        subtitle={t('auth.resetPasswordSubtitle')}
         size="sm"
       >
         {forgotMsg ? (
           <div className="space-y-4">
             <AlertBanner type="success" message={forgotMsg} />
             <Button onClick={() => setForgotOpen(false)} className="w-full">
-              Return to Login
+              {t('common.close')}
             </Button>
           </div>
         ) : (
           <form onSubmit={handleForgotSubmit} className="space-y-4">
             <Input
-              label="Registered Email or Username"
+              label={t('auth.identifierLabel')}
               required
               value={forgotEmail}
               onChange={(e) => setForgotEmail(e.target.value)}
-              placeholder="e.g. admin@jvagro.com or username"
+              placeholder={t('auth.identifierPlaceholder')}
             />
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="secondary" onClick={() => setForgotOpen(false)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" loading={forgotLoading}>
-                Submit Request
+                {t('auth.resetPasswordSubmit')}
               </Button>
             </div>
           </form>

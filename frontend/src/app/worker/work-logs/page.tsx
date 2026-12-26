@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   WorkerCard,
   WorkerPageHeading,
@@ -18,6 +19,7 @@ import { ClipboardList, IndianRupee, Calendar } from 'lucide-react';
 const LOGS_PAGE_SIZE = 10;
 
 export default function WorkerWorkLogsPage() {
+  const { t, tStage } = useLanguage();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -64,17 +66,17 @@ export default function WorkerWorkLogsPage() {
   );
 
   return (
-    <WorkerLayout pageTitle="My Work Log">
+    <WorkerLayout pageTitle={t('nav.workerWorkLog')}>
       <WorkerPageHeading
-        title="My Work Log History"
-        description="Read-only record of your daily tobacco processing work, units completed, rates, and earnings."
+        title={t('workerPortal.workLogHistoryTitle')}
+        description={t('workerPortal.workLogHistoryDesc')}
       />
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <WorkerKpiCard
-          title="Work Days Logged"
+          title={t('workerPortal.workDaysLogged')}
           value={summary.totalWorkDays || 0}
           numericValue={Number(summary.totalWorkDays) || 0}
           formatter={(v) => String(Math.round(v))}
@@ -83,24 +85,24 @@ export default function WorkerWorkLogsPage() {
           delay={0.05}
         />
         <WorkerKpiCard
-          title={isPieceRate ? 'Total Units Completed' : 'Total Days Worked'}
+          title={isPieceRate ? t('workerPortal.totalUnitsCompleted') : t('workerPortal.totalDaysWorked')}
           value={
             isPieceRate
-              ? `${formatNumber(summary.totalUnits)} pudi`
-              : `${formatNumber(summary.totalUnits)} days`
+              ? `${formatNumber(summary.totalUnits)} ${t('common.pudi')}`
+              : `${formatNumber(summary.totalUnits)} ${t('common.days')}`
           }
           numericValue={Number(summary.totalUnits) || 0}
           formatter={(v) =>
             isPieceRate
-              ? `${formatNumber(Math.round(v))} pudi`
-              : `${formatNumber(Math.round(v))} days`
+              ? `${formatNumber(Math.round(v))} ${t('common.pudi')}`
+              : `${formatNumber(Math.round(v))} ${t('common.days')}`
           }
           icon={ClipboardList}
           tone="stone"
           delay={0.1}
         />
         <WorkerKpiCard
-          title="Total Earned Amount"
+          title={t('workerPortal.totalEarnedAmount')}
           value={formatCurrency(summary.earned || 0)}
           numericValue={Number(summary.earned) || 0}
           formatter={formatCurrency}
@@ -125,12 +127,12 @@ export default function WorkerWorkLogsPage() {
               }`}
             >
               {preset === 'THIS_WEEK'
-                ? 'This Week'
+                ? t('common.thisWeek')
                 : preset === 'THIS_MONTH'
-                ? 'This Month'
+                ? t('common.thisMonth')
                 : preset === 'ALL'
-                ? 'All Time'
-                : 'Custom Dates'}
+                ? t('common.allTime')
+                : t('common.customDates')}
             </button>
           ))}
 
@@ -142,7 +144,7 @@ export default function WorkerWorkLogsPage() {
                 onChange={(e) => setStartDate(e.target.value)}
                 className="px-3 py-1.5 text-xs border border-[#E8E3D9] rounded-xl bg-[#FFFEFA] text-[#242923] focus:outline-none focus:border-[#B08D57]"
               />
-              <span className="text-xs text-[#85877F]">to</span>
+              <span className="text-xs text-[#85877F]">{t('common.to')}</span>
               <input
                 type="date"
                 value={endDate}
@@ -159,8 +161,8 @@ export default function WorkerWorkLogsPage() {
           <WorkerTableSkeleton rows={5} />
         ) : workLogs.length === 0 ? (
           <WorkerEmptyState
-            title="No work records found"
-            description="No work entries were recorded for the selected date filter."
+            title={t('workerPortal.noWorkRecordsFound')}
+            description={t('workerPortal.noWorkRecordsDesc')}
           />
         ) : (
           <>
@@ -168,12 +170,12 @@ export default function WorkerWorkLogsPage() {
               <table className="w-full text-[13.5px]">
                 <thead className="bg-[#171A18] text-[10.5px] uppercase tracking-[0.14em] text-[#D8C29A] border-b border-[#B08D57]/60">
                   <tr>
-                    <th className="text-left px-5 py-3.5 font-semibold">Date</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Processing Work Type</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Units / Days Worked</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Rate</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Earned Amount</th>
-                    <th className="text-center px-5 py-3.5 font-semibold">Salary Status</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('common.date')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.processingWorkType')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('workerPortal.unitsDaysWorked')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('workerPortal.rate')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('workerPortal.earnedAmount')}</th>
+                    <th className="text-center px-5 py-3.5 font-semibold">{t('workerPortal.salaryStatus')}</th>
                   </tr>
                 </thead>
                 <tbody
@@ -193,14 +195,14 @@ export default function WorkerWorkLogsPage() {
                       </td>
                       <td className="px-5 py-4">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#F5F3ED] text-[#242923] border border-[#E8E3D9]">
-                          {log.workType}
+                          {tStage(log.workType)}
                         </span>
                         {log.notes && (
                           <p className="text-xs text-[#85877F] mt-1">{log.notes}</p>
                         )}
                       </td>
                       <td className="px-5 py-4 text-right font-medium text-[#242923] tabular-nums">
-                        {formatNumber(log.unitsCount)} {isPieceRate ? 'pudi' : 'day(s)'}
+                        {formatNumber(log.unitsCount)} {isPieceRate ? t('common.pudi') : t('common.days')}
                       </td>
                       <td className="px-5 py-4 text-right text-[#85877F] tabular-nums">
                         {formatCurrency(log.rateApplied)}
@@ -212,7 +214,7 @@ export default function WorkerWorkLogsPage() {
                         {log.isLocked || log.salaryNumber ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#171A18]/[0.05] text-[#242923] border border-[#D8C29A] whitespace-nowrap">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#B08D57]" />
-                            Settled {log.salaryNumber ? `(${log.salaryNumber})` : ''}
+                            {t('common.settled')} {log.salaryNumber ? `(${log.salaryNumber})` : ''}
                           </span>
                         ) : (
                           <WorkerStatusBadge status="PENDING" />

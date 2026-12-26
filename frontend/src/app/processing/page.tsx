@@ -12,6 +12,7 @@ import {
 } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   Card,
   PageHeader,
@@ -55,6 +56,7 @@ const STAGE_ORDER_MAP: Record<string, number> = {
 export default function ProcessingPage() {
   const prefersReduced = useReducedMotion();
   const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
+  const { t, tStage, tCategory, tWageType } = useLanguage();
   const [stageCards, setStageCards] = useState<any[]>([]);
   const [totals, setTotals] = useState({
     totalWorkerSalary: 0,
@@ -330,22 +332,22 @@ export default function ProcessingPage() {
         };
 
   return (
-    <AppLayout pageTitle="Processing Management" backdrop="luxury-ivory">
+    <AppLayout pageTitle={t('processing.pageTitle')} backdrop="luxury-ivory">
       <motion.div
         initial={prefersReduced ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
       >
         <PageHeader
-          title="Processing Stage Worker Salary"
-          description="Calculate and log worker salaries directly across the 6 processing stages — no batch calculations required. Synced automatically with Workers & Weekly Salaries."
+          title={t('processing.title')}
+          description={t('processing.description')}
           actions={
             <Button
               onClick={() => openAddModal()}
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] text-white shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 transition-all"
             >
               <Plus className="w-4 h-4 text-[#F6E6C6]" />
-              Log Stage Worker Salary
+              {t('processing.logStageSalary')}
             </Button>
           }
         />
@@ -358,11 +360,11 @@ export default function ProcessingPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <motion.div {...kpiAnim(0.03)}>
           <StatCard
-            title="Total Stage Worker Salary"
+            title={t('processing.totalStageWorkerSalary')}
             value={formatCurrency(totals.totalWorkerSalary)}
             numericValue={Number(totals.totalWorkerSalary) || 0}
             formatter={(v) => formatCurrency(Math.round(v))}
-            subtitle={`${totals.totalEntries} stage work log(s)`}
+            subtitle={`${totals.totalEntries}`}
             icon={IndianRupee}
             accent="dark"
             variant="deep-emerald"
@@ -371,11 +373,11 @@ export default function ProcessingPage() {
         </motion.div>
         <motion.div {...kpiAnim(0.08)}>
           <StatCard
-            title="Pending Weekly Payout"
+            title={t('processing.pendingWeeklyPayout')}
             value={formatCurrency(totals.pendingWorkerSalary)}
             numericValue={Number(totals.pendingWorkerSalary) || 0}
             formatter={(v) => formatCurrency(Math.round(v))}
-            subtitle="Unsettled worker earnings"
+            subtitle={t('common.pending')}
             icon={Clock}
             accent="gold"
             variant="gold"
@@ -384,11 +386,11 @@ export default function ProcessingPage() {
         </motion.div>
         <motion.div {...kpiAnim(0.13)}>
           <StatCard
-            title="Settled Worker Salary"
+            title={t('processing.settledWorkerSalary')}
             value={formatCurrency(totals.settledWorkerSalary)}
             numericValue={Number(totals.settledWorkerSalary) || 0}
             formatter={(v) => formatCurrency(Math.round(v))}
-            subtitle="Locked in salary statements"
+            subtitle={t('common.settled')}
             icon={CheckCircle2}
             accent="green"
             variant="emerald"
@@ -397,11 +399,11 @@ export default function ProcessingPage() {
         </motion.div>
         <motion.div {...kpiAnim(0.18)}>
           <StatCard
-            title="Workers in Processing"
+            title={t('processing.workersInProcessing')}
             value={totals.uniqueWorkersCount}
             numericValue={Number(totals.uniqueWorkersCount) || 0}
             formatter={(v) => formatNumber(Math.round(v))}
-            subtitle={`${formatNumber(totals.totalUnits)} total units/days`}
+            subtitle={`${formatNumber(totals.totalUnits)}`}
             icon={Users}
             accent="dark"
             showSparkline
@@ -447,7 +449,7 @@ export default function ProcessingPage() {
                     active ? 'text-[#F6E6C6]' : 'text-[#176B45]'
                   }`}
                 >
-                  {card.order}. {card.stage}
+                  {card.order}. {tStage(card.stage)}
                 </span>
                 <span
                   className={`inline-flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold shrink-0 ${
@@ -461,7 +463,7 @@ export default function ProcessingPage() {
               </div>
               <p className="text-lg font-bold mt-1.5 tabular-nums">{formatCurrency(card.totalSalary)}</p>
               <p className={`text-[11px] mt-0.5 ${active ? 'text-white/80' : 'text-[#6A7870]'}`}>
-                {card.workerCount} workers • {card.entryCount} logs
+                {card.workerCount} • {card.entryCount}
               </p>
               {card.pendingSalary > 0 && (
                 <p
@@ -469,7 +471,7 @@ export default function ProcessingPage() {
                     active ? 'text-[#F6E6C6]' : 'text-amber-700'
                   }`}
                 >
-                  Pending: {formatCurrency(card.pendingSalary)}
+                  {t('common.pending')}: {formatCurrency(card.pendingSalary)}
                 </p>
               )}
             </motion.button>
@@ -497,54 +499,54 @@ export default function ProcessingPage() {
                     fetchData();
                   }
                 }}
-                placeholder="Search worker name, stage, notes, or slip #..."
+                placeholder={t('processing.searchPlaceholder')}
                 className="w-full pl-10 pr-4 py-2 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all"
               />
             </div>
 
             <select
-              aria-label="Filter Stage"
+              aria-label={t('processing.processingStage')}
               value={stageFilter}
               onChange={(e) => setStageFilter(e.target.value)}
               className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
             >
-              <option value="">All 6 Stages</option>
+              <option value="">{t('processing.allStages')}</option>
               {PROCESSING_STAGES.map((st, idx) => (
                 <option key={st} value={st}>
-                  {idx + 1}. {st}
+                  {idx + 1}. {tStage(st)}
                 </option>
               ))}
             </select>
 
             <select
-              aria-label="Filter Worker Category"
+              aria-label={t('workers.category')}
               value={workerTypeFilter}
               onChange={(e) => setWorkerTypeFilter(e.target.value)}
               className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
             >
-              <option value="">All Workers</option>
-              <option value="MALE">Male (Piece Rate)</option>
-              <option value="FEMALE">Female (Daily Wage)</option>
+              <option value="">{t('workers.allCategories')}</option>
+              <option value="MALE">{t('common.male')} ({t('common.pieceRate')})</option>
+              <option value="FEMALE">{t('common.female')} ({t('common.dailyWage')})</option>
             </select>
 
             <select
-              aria-label="Filter Payout Status"
+              aria-label={t('common.status')}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
             >
-              <option value="">All Statuses</option>
-              <option value="UNSETTLED">Pending Payout</option>
-              <option value="SETTLED">Settled</option>
+              <option value="">{t('processing.allStatus')}</option>
+              <option value="UNSETTLED">{t('processing.unsettled')}</option>
+              <option value="SETTLED">{t('common.settled')}</option>
             </select>
 
             <select
-              aria-label="Filter Shared Batch"
+              aria-label={t('processing.linkedBatch')}
               value={batchFilter}
               onChange={(e) => setBatchFilter(e.target.value)}
               className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] font-medium focus:outline-none focus:border-[#176B45] transition-colors"
             >
-              <option value="">All Batches</option>
+              <option value="">{t('common.allBatches')}</option>
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.batchNumber} ({b.farmerName})
@@ -554,14 +556,14 @@ export default function ProcessingPage() {
 
             <input
               type="date"
-              aria-label="Start Date"
+              aria-label={t('common.startDate')}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] focus:outline-none focus:border-[#176B45] transition-colors"
             />
             <input
               type="date"
-              aria-label="End Date"
+              aria-label={t('common.endDate')}
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
               className="px-3 py-2 text-sm border border-[#DFDCD0] rounded-xl bg-white text-[#0B2B20] focus:outline-none focus:border-[#176B45] transition-colors"
@@ -574,7 +576,7 @@ export default function ProcessingPage() {
                 fetchData();
               }}
             >
-              Filter
+              {t('common.filter')}
             </Button>
             {(stageFilter || workerTypeFilter || statusFilter || search || startDate || endDate) && (
               <Button variant="ghost" onClick={handleResetFilters} title="Reset Filters">
@@ -602,15 +604,15 @@ export default function ProcessingPage() {
                   />
                 ))}
               </div>
-              <LoadingState message="Calculating processing stage worker salaries..." />
+              <LoadingState message={t('processing.loadingProcessing')} />
             </div>
           ) : entries.length === 0 ? (
             <EmptyState
-              title="No stage worker salary records found"
-              description="Log work for any of the 6 stages (1. Urikkaradhu to 6. Muttai Kattudhal) to calculate worker salaries automatically."
+              title={t('processing.noLogs')}
+              description={t('processing.noLogsDesc')}
               action={
                 <Button onClick={() => openAddModal()}>
-                  <Plus className="w-4 h-4" /> Log Stage Worker Salary
+                  <Plus className="w-4 h-4" /> {t('processing.logStageSalary')}
                 </Button>
               }
             />
@@ -620,14 +622,14 @@ export default function ProcessingPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-gradient-to-r from-[#0B2B20] to-[#124A35] text-xs uppercase tracking-wider text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                     <tr>
-                      <th className="text-left px-4 py-3.5 font-semibold">Date</th>
-                      <th className="text-left px-4 py-3.5 font-semibold">Processing Stage</th>
-                      <th className="text-left px-4 py-3.5 font-semibold">Worker</th>
-                      <th className="text-right px-4 py-3.5 font-semibold">Work / Units</th>
-                      <th className="text-right px-4 py-3.5 font-semibold">Rate</th>
-                      <th className="text-right px-4 py-3.5 font-semibold">Worker Salary</th>
-                      <th className="text-center px-4 py-3.5 font-semibold">Payout Status</th>
-                      <th className="text-center px-4 py-3.5 font-semibold">Actions</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('common.date')}</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('processing.processingStage')}</th>
+                      <th className="text-left px-4 py-3.5 font-semibold">{t('workers.workerName')}</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">{t('processing.unitsCount')}</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">{t('processing.rateApplied')}</th>
+                      <th className="text-right px-4 py-3.5 font-semibold">{t('processing.totalSalary')}</th>
+                      <th className="text-center px-4 py-3.5 font-semibold">{t('common.status')}</th>
+                      <th className="text-center px-4 py-3.5 font-semibold">{t('common.actions')}</th>
                     </tr>
                   </thead>
                   <tbody
@@ -650,7 +652,7 @@ export default function ProcessingPage() {
                           <td className="px-4 py-3.5">
                             <Badge variant="green">
                               {stageOrder ? `${stageOrder}. ` : ''}
-                              {entry.stage}
+                              {tStage(entry.stage)}
                             </Badge>
                             {entry.batchNumber && (
                               <span className="ml-1.5 inline-flex px-2 py-0.5 rounded-md bg-[#E8EFE9] text-[#176B45] border border-[#176B45]/15 font-mono text-[10px] font-bold">
@@ -669,10 +671,7 @@ export default function ProcessingPage() {
                                   entry.workerType === 'MALE' ? 'text-[#176B45]' : 'text-[#8E6C32]'
                                 }`}
                               >
-                                {entry.workerType === 'MALE' ? 'Male' : 'Female'} •{' '}
-                                {entry.wageCalculationType === 'PUDI_COUNT'
-                                  ? 'Piece Rate'
-                                  : 'Daily Wage'}
+                                {tCategory(entry.workerType)} • {tWageType(entry.wageCalculationType)}
                               </span>
                             </div>
                             {entry.notes && (
@@ -757,8 +756,8 @@ export default function ProcessingPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingEntry ? 'Edit Stage Worker Salary' : 'Log Processing Stage Worker Salary'}
-        subtitle="Record worker work & salary directly for any of the 6 processing stages — automatically syncs with Workers & Weekly Salaries."
+        title={editingEntry ? t('processing.editStageSalary') : t('processing.logStageSalary')}
+        subtitle={t('processing.description')}
         variant="luxury3d"
         headerIcon={<Layers className="w-5 h-5" />}
         size="md"
@@ -770,17 +769,17 @@ export default function ProcessingPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
-              label="Processing Stage"
+              label={t('processing.processingStage')}
               required
               value={form.processingStage}
               onChange={(e) => setForm({ ...form, processingStage: e.target.value })}
               options={PROCESSING_STAGES.map((st, idx) => ({
                 value: st,
-                label: `${idx + 1}. ${st}`,
+                label: `${idx + 1}. ${tStage(st)}`,
               }))}
             />
             <Input
-              label="Work Date"
+              label={t('processing.processingDate')}
               type="date"
               required
               value={form.processingDate}
@@ -789,28 +788,24 @@ export default function ProcessingPage() {
           </div>
 
           <Select
-            label="Worker"
+            label={t('processing.selectWorker')}
             required
             disabled={!!editingEntry}
             value={form.workerId}
             onChange={(e) => handleWorkerChange(e.target.value)}
             options={
               workers.length === 0
-                ? [{ value: '', label: 'No workers registered yet' }]
+                ? [{ value: '', label: t('workers.noWorkers') }]
                 : (editingEntry ? workers : activeWorkers).map((w) => ({
                     value: w.id,
-                    label: `${w.name} (${w.workerType === 'MALE' ? 'Male — Piece Rate' : 'Female — Daily Wage'} • ₹${w.defaultRate})`,
+                    label: `${w.name} (${tCategory(w.workerType)} — ${tWageType(w.wageCalculationType)} • ₹${w.defaultRate})`,
                   }))
             }
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
-              label={
-                selectedFormWorker?.wageCalculationType === 'PUDI_COUNT'
-                  ? 'Pudi / Units'
-                  : 'Days / Units'
-              }
+              label={t('processing.unitsCount')}
               type="number"
               step="0.01"
               min="0.01"
@@ -819,7 +814,7 @@ export default function ProcessingPage() {
               onChange={(e) => handleUnitsOrRateChange('unitsCount', e.target.value)}
             />
             <Input
-              label="Rate (₹)"
+              label={t('processing.rateApplied')}
               type="number"
               step="0.01"
               min="0"
@@ -828,7 +823,7 @@ export default function ProcessingPage() {
               onChange={(e) => handleUnitsOrRateChange('rateApplied', e.target.value)}
             />
             <Input
-              label="Worker Salary (₹)"
+              label={t('processing.totalSalary')}
               type="number"
               step="0.01"
               min="0"
@@ -838,16 +833,15 @@ export default function ProcessingPage() {
                 setSalaryManuallyEdited(true);
                 setForm({ ...form, totalSalary: e.target.value });
               }}
-              helperText="Auto: Units × Rate (editable)"
             />
           </div>
 
           <Select
-            label="Shared Batch (Optional — links stage labour cost to batch lifecycle)"
+            label={t('processing.linkedBatch')}
             value={form.batchId}
             onChange={(e) => setForm({ ...form, batchId: e.target.value })}
             options={[
-              { value: '', label: '-- No Batch Linked --' },
+              { value: '', label: `-- ${t('common.optional')} --` },
               ...openBatches.map((b) => ({
                 value: b.id,
                 label: `${b.batchNumber} • ${b.farmerName} (${formatNumber(b.currentQuantity)} ${b.quantityUnit})`,
@@ -856,18 +850,18 @@ export default function ProcessingPage() {
           />
 
           <Textarea
-            label="Notes (Optional)"
+            label={t('common.notes')}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            placeholder="e.g. Morning shift, 120 pudi tied..."
+            placeholder={t('common.notes')}
           />
 
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E9E2]">
             <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" loading={submitting}>
-              {editingEntry ? 'Save Changes' : 'Save Worker Salary'}
+              {t('common.save')}
             </Button>
           </div>
         </form>

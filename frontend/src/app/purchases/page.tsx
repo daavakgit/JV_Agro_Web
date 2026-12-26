@@ -5,6 +5,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -68,6 +69,7 @@ const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 1
 
 export default function PurchasesPage() {
   const { selectedBatchId, batchVersion, refreshBatches } = useActiveBatch();
+  const { t, tStage } = useLanguage();
   const prefersReduced = useReducedMotion();
   const [purchases, setPurchases] = useState<any[]>([]);
   const [farmers, setFarmers] = useState<any[]>([]);
@@ -566,22 +568,22 @@ export default function PurchasesPage() {
         };
 
   return (
-    <AppLayout pageTitle="Tobacco Purchases">
+    <AppLayout pageTitle={t('purchases.pageTitle')}>
       <motion.div
         initial={prefersReduced ? false : { opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.32 }}
       >
         <PageHeader
-          title="Tobacco Leaf Procurement"
-          description="Record farmer leaf purchases separately from truck rent, labour cost, and other overheads."
+          title={t('purchases.title')}
+          description={t('purchases.description')}
           actions={
             <Button
               onClick={openAdd}
               className="shadow-[0_10px_24px_-8px_rgba(11,43,32,0.45)] hover:-translate-y-0.5 transition-all"
             >
               <Plus className="w-4 h-4" />
-              Record Purchase
+              {t('purchases.recordPurchase')}
             </Button>
           }
         />
@@ -600,11 +602,11 @@ export default function PurchasesPage() {
       >
         <motion.div {...cardReveal(0)}>
           <StatCard
-            title="Purchase Entries"
+            title={t('purchases.purchaseEntries')}
             value={purchases.length}
             numericValue={purchases.length}
             formatter={(v) => String(Math.round(v))}
-            subtitle={`${formatNumber(totalQty)} Kg procured`}
+            subtitle={t('purchases.procuredSuffix', { qty: formatNumber(totalQty) })}
             icon={ShoppingBag}
             accent="green"
             variant="emerald"
@@ -613,11 +615,11 @@ export default function PurchasesPage() {
         </motion.div>
         <motion.div {...cardReveal(1)}>
           <StatCard
-            title="Farmer Leaf Cost"
+            title={t('purchases.farmerLeafCost')}
             value={formatCurrency(totalFarmerCost)}
             numericValue={totalFarmerCost}
             formatter={formatCurrency}
-            subtitle="Payable to farmers"
+            subtitle={t('purchases.payableToFarmers')}
             icon={Scale}
             accent="gold"
             variant="gold"
@@ -626,11 +628,11 @@ export default function PurchasesPage() {
         </motion.div>
         <motion.div {...cardReveal(2)}>
           <StatCard
-            title="Truck, Labour & Other"
+            title={t('purchases.overheadsTotal')}
             value={formatCurrency(totalExtraExpenses)}
             numericValue={totalExtraExpenses}
             formatter={formatCurrency}
-            subtitle="Tracked separately"
+            subtitle={t('purchases.trackedSeparately')}
             icon={Truck}
             accent="dark"
             variant="deep-emerald"
@@ -639,11 +641,11 @@ export default function PurchasesPage() {
         </motion.div>
         <motion.div {...cardReveal(3)}>
           <StatCard
-            title="Pending Farmer Dues"
+            title={t('purchases.pendingFarmerBalance')}
             value={formatCurrency(totalPending)}
             numericValue={totalPending}
             formatter={formatCurrency}
-            subtitle="Farmer leaf balance"
+            subtitle={t('purchases.farmerLeafBalance')}
             icon={IndianRupee}
             accent="red"
             variant={totalPending > 0 ? 'deep-emerald' : 'emerald'}
@@ -667,7 +669,7 @@ export default function PurchasesPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && fetchData()}
-                placeholder="Search purchase # or farmer name..."
+                placeholder={t('purchases.searchPlaceholder')}
                 className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/80 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 focus:shadow-[0_8px_20px_-8px_rgba(197,164,109,0.4)] transition-all"
               />
             </div>
@@ -676,10 +678,10 @@ export default function PurchasesPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3.5 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all"
             >
-              <option value="">All Payment Status</option>
-              <option value="PAID">Paid</option>
-              <option value="PARTIAL">Partial</option>
-              <option value="PENDING">Pending</option>
+              <option value="">{t('purchases.allPaymentStatus')}</option>
+              <option value="PAID">{t('common.paid')}</option>
+              <option value="PARTIAL">{t('common.partial')}</option>
+              <option value="PENDING">{t('common.pending')}</option>
             </select>
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#5C6B62] cursor-pointer px-3 py-2 rounded-xl bg-[#FAF9F5] border border-[#E2E4DC] hover:border-[#176B45]/35 transition-colors">
               <input
@@ -688,10 +690,10 @@ export default function PurchasesPage() {
                 onChange={(e) => setShowArchived(e.target.checked)}
                 className="rounded border-[#E2E4DC] text-[#176B45]"
               />
-              Show Archived
+              {t('purchases.showArchived')}
             </label>
             <Button variant="gold" onClick={fetchData} className="shadow-sm hover:-translate-y-0.5 transition-all">
-              Filter
+              {t('common.filter')}
             </Button>
           </div>
         </Card>
@@ -705,14 +707,14 @@ export default function PurchasesPage() {
       >
       <Card className="overflow-hidden border-[#DFDCD0] shadow-[0_18px_40px_-18px_rgba(11,43,32,0.22)]">
         {loading ? (
-          <LoadingState message="Loading tobacco purchases..." />
+          <LoadingState message={t('purchases.loadingPurchases')} />
         ) : purchases.length === 0 ? (
           <EmptyState
-            title="No purchases found"
-            description="Record a tobacco leaf purchase from a registered farmer."
+            title={t('purchases.noPurchases')}
+            description={t('purchases.noPurchasesDesc')}
             action={
               <Button onClick={openAdd}>
-                <Plus className="w-4 h-4" /> Record Purchase
+                <Plus className="w-4 h-4" /> {t('purchases.recordPurchase')}
               </Button>
             }
           />
@@ -722,18 +724,18 @@ export default function PurchasesPage() {
             <table className="w-full text-sm">
               <thead className="bg-gradient-to-r from-[#0B2B20] via-[#10382A] to-[#0B2B20] text-[11px] uppercase tracking-[0.07em] text-[#E8EFE9]/90 border-b-2 border-[#C5A46D]">
                 <tr>
-                  <th className="text-left px-3.5 py-4 font-semibold">Ref #</th>
-                  <th className="text-left px-3.5 py-4 font-semibold">Date</th>
-                  <th className="text-left px-3.5 py-4 font-semibold">Farmer</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Quantity</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Rate</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Farmer Cost</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Truck Rent</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Labour Cost</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Other Exp.</th>
-                  <th className="text-right px-3.5 py-4 font-semibold">Farmer Balance</th>
-                  <th className="text-center px-3.5 py-4 font-semibold">Status</th>
-                  <th className="text-center px-3.5 py-4 font-semibold">Actions</th>
+                  <th className="text-left px-3.5 py-4 font-semibold">{t('purchases.refNo')}</th>
+                  <th className="text-left px-3.5 py-4 font-semibold">{t('common.date')}</th>
+                  <th className="text-left px-3.5 py-4 font-semibold">{t('purchases.farmer')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.quantity')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.rate')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.farmerCost')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.truckRent')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.labourCost')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.otherExpenses')}</th>
+                  <th className="text-right px-3.5 py-4 font-semibold">{t('purchases.farmerBalance')}</th>
+                  <th className="text-center px-3.5 py-4 font-semibold">{t('common.status')}</th>
+                  <th className="text-center px-3.5 py-4 font-semibold">{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody
@@ -906,14 +908,10 @@ export default function PurchasesPage() {
         }}
         title={
           editing
-            ? `Edit Tobacco Purchase — ${editing.purchaseNumber}`
-            : 'Record New Tobacco Purchase'
+            ? `${t('purchases.editPurchase')} — ${editing.purchaseNumber}`
+            : t('purchases.recordNewPurchase')
         }
-        subtitle={
-          editing
-            ? 'Updates purchase costs, farmer balance, and linked warehouse batch'
-            : 'Creates an inventory batch automatically upon submission'
-        }
+        subtitle={t('purchases.description')}
         headerIcon={<ShoppingBag className="w-5 h-5" />}
         size="lg"
       >
@@ -923,9 +921,9 @@ export default function PurchasesPage() {
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select
-              label="Select Farmer"
+              label={t('purchases.farmer')}
               required
-              placeholder="-- Choose Registered Farmer --"
+              placeholder={t('common.selectPlaceholder')}
               value={form.farmerId}
               onChange={(e) => setForm({ ...form, farmerId: e.target.value })}
               options={farmers.map((f) => ({
@@ -934,7 +932,7 @@ export default function PurchasesPage() {
               }))}
             />
             <Input
-              label="Purchase Date"
+              label={t('common.date')}
               type="date"
               required
               leftIcon={Calendar}
@@ -945,16 +943,16 @@ export default function PurchasesPage() {
 
           {!editing && (
             <Select
-              label="Shared Processing Batch (Attach multiple farmers or open a new batch)"
+              label={t('purchases.targetBatch')}
               value={form.batchId}
               onChange={(e) => setForm({ ...form, batchId: e.target.value })}
               options={[
-                { value: '', label: '+ Create New Shared Batch Automatically' },
+                { value: '', label: t('purchases.createNewBatchAuto') },
                 ...openBatches.map((b) => ({
                   value: b.id,
                   label: `${b.batchNumber} — ${b.farmerName} (${formatNumber(
                     b.currentQuantity
-                  )} ${b.quantityUnit} • ${b.processingStatus})`,
+                  )} ${b.quantityUnit} • ${tStage(b.processingStatus)})`,
                 })),
               ]}
             />
@@ -971,10 +969,10 @@ export default function PurchasesPage() {
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <Scale className="w-4 h-4 text-[#C5A46D]" />
-                  Individual Muttai Weight Entry
+                  {t('purchases.individualMuttaiEntry')}
                 </h3>
                 <p className="text-[11px] text-[#E8EFE9]/80 mt-0.5">
-                  Enter gross scale weight ({form.quantityUnit.toLowerCase()}) per muttai. Deducts {formatNumber(clothPerMuttai)} {form.quantityUnit.toLowerCase()} cloth tare per muttai.
+                  {t('purchases.muttaiHint')}
                 </p>
               </div>
               <Button
@@ -985,14 +983,14 @@ export default function PurchasesPage() {
                 className="shadow-[0_6px_16px_-4px_rgba(197,164,109,0.45)] hover:-translate-y-0.5 transition-all"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add Muttai
+                {t('purchases.addMuttai')}
               </Button>
             </div>
 
             {/* Configurable Cloth Tare Weight Per Muttai & Active New-Muttai Type Toggle */}
             <div className="px-4 py-2.5 bg-[#FAF9F5] border-b border-[#E4E7DF] flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#26342D]">
-                <span className="font-semibold">New Muttai Type:</span>
+                <span className="font-semibold">{t('purchases.type')}:</span>
                 <div
                   className="inline-flex rounded-xl bg-white p-0.5 border border-[#DFDCD0] shadow-sm"
                   role="group"
@@ -1007,7 +1005,7 @@ export default function PurchasesPage() {
                         : 'text-[#5C6B62] hover:text-[#0B2B20]'
                     }`}
                   >
-                    Raasi
+                    {t('purchases.raasi')}
                   </button>
                   <button
                     type="button"
@@ -1018,17 +1016,14 @@ export default function PurchasesPage() {
                         : 'text-[#5C6B62] hover:text-[#0B2B20]'
                     }`}
                   >
-                    Kurusu
+                    {t('purchases.kurusu')}
                   </button>
                 </div>
-                <span className="text-[11px] text-[#6A7870]">
-                  (Applies to newly added rows only)
-                </span>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-[#26342D]">
-                    Cloth Weight ({form.quantityUnit.toLowerCase()}):
+                    {t('purchases.clothWeightPerMuttai')}
                   </span>
                   <input
                     type="number"
@@ -1037,11 +1032,11 @@ export default function PurchasesPage() {
                     required
                     value={form.clothWeightPerMuttai}
                     onChange={(e) => setForm({ ...form, clothWeightPerMuttai: e.target.value })}
-                    aria-label="Cloth Weight Per Muttai (kg)"
+                    aria-label={t('purchases.clothWeightPerMuttai')}
                     className="w-20 px-3 py-1.5 text-sm bg-white border border-[#DFDCD0] rounded-xl text-[#0B2B20] font-bold text-right tabular-nums focus:outline-none focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all"
                   />
                   <span className="text-xs font-semibold text-[#5C6B62]">
-                    {form.quantityUnit.toLowerCase()} / muttai
+                    {form.quantityUnit.toLowerCase()} / {t('common.muttai')}
                   </span>
                 </div>
 
@@ -1053,7 +1048,7 @@ export default function PurchasesPage() {
                       activeMuttaiType === 'RAASI' ? 'text-[#176B45]' : 'text-amber-800'
                     }`}
                   >
-                    {activeMuttaiType === 'RAASI' ? 'Raasi' : 'Kurusu'} Rate Per Unit (₹) *:
+                    {activeMuttaiType === 'RAASI' ? t('purchases.raasiRate') : t('purchases.kurusuRate')}:
                   </span>
                   <input
                     type="number"
@@ -1089,16 +1084,16 @@ export default function PurchasesPage() {
               <table className="w-full text-sm border-collapse">
                 <thead className="bg-[#F7F5EE] text-[11px] uppercase tracking-wider text-[#5C6B62] border-b border-[#E4E7DF] sticky top-0 z-10">
                   <tr>
-                    <th className="text-left px-4 py-2.5 font-semibold w-28">Muttai No.</th>
-                    <th className="text-left px-3 py-2.5 font-semibold w-28">Type</th>
+                    <th className="text-left px-4 py-2.5 font-semibold w-28">{t('purchases.muttaiNo')}</th>
+                    <th className="text-left px-3 py-2.5 font-semibold w-28">{t('purchases.type')}</th>
                     <th className="text-left px-4 py-2.5 font-semibold">
-                      Gross Weight ({form.quantityUnit.toLowerCase()}) *
+                      {t('purchases.grossWeightKg')} *
                     </th>
-                    <th className="text-right px-4 py-2.5 font-semibold">Cloth Deduction</th>
+                    <th className="text-right px-4 py-2.5 font-semibold">{t('purchases.clothDeduction')}</th>
                     <th className="text-right px-4 py-2.5 font-semibold">
-                      Net Weight ({form.quantityUnit.toLowerCase()})
+                      {t('purchases.netWeightKg')}
                     </th>
-                    <th className="text-center px-4 py-2.5 font-semibold w-20">Remove</th>
+                    <th className="text-center px-4 py-2.5 font-semibold w-20">{t('sales.remove')}</th>
                   </tr>
                 </thead>
                 <tbody
@@ -1217,7 +1212,7 @@ export default function PurchasesPage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="px-3 py-2 rounded-xl bg-white border border-[#DFDCD0]">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6A7870]">
-                    Total Muttai Count
+                    {t('purchases.totalMuttaiCount')}
                   </p>
                   <p className="text-sm font-bold text-[#0B2B20] mt-0.5 tabular-nums">
                     {totalMuttaiCount}
@@ -1225,7 +1220,7 @@ export default function PurchasesPage() {
                 </div>
                 <div className="px-3 py-2 rounded-xl bg-white border border-[#DFDCD0]">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6A7870]">
-                    Gross Weight
+                    {t('purchases.grossWeight')}
                   </p>
                   <p className="text-sm font-bold text-[#0B2B20] mt-0.5 tabular-nums">
                     {formatNumber(grossWeightTotal)} {form.quantityUnit.toLowerCase()}
@@ -1233,7 +1228,7 @@ export default function PurchasesPage() {
                 </div>
                 <div className="px-3 py-2 rounded-xl bg-amber-50/80 border border-amber-200/80">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
-                    Total Cloth Deduction
+                    {t('purchases.totalClothDeduction')}
                   </p>
                   <p className="text-sm font-bold text-amber-900 mt-0.5 tabular-nums">
                     -{formatNumber(totalClothDeduction)} {form.quantityUnit.toLowerCase()}
@@ -1244,7 +1239,7 @@ export default function PurchasesPage() {
                 </div>
                 <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-[#0B2B20] to-[#176B45] text-white shadow-sm">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F7E8C8]">
-                    Net Tobacco Weight
+                    {t('purchases.netTobaccoWeight')}
                   </p>
                   <p className="text-sm font-bold text-white mt-0.5 tabular-nums">
                     {formatNumber(qty)} {form.quantityUnit.toLowerCase()}
@@ -1256,12 +1251,12 @@ export default function PurchasesPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200/90">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[#176B45] mb-1.5">
-                    Raasi Summary
+                    {t('purchases.raasiSummary')}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="px-2.5 py-1.5 rounded-lg bg-white/95 border border-emerald-200/70">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5C6B62]">
-                        Raasi Muttai Count
+                        {t('purchases.raasi')}
                       </p>
                       <p className="text-sm font-bold text-[#0B2B20] mt-0.5 tabular-nums">
                         {raasiMuttaiCount}
@@ -1269,7 +1264,7 @@ export default function PurchasesPage() {
                     </div>
                     <div className="px-2.5 py-1.5 rounded-lg bg-white/95 border border-emerald-200/70">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5C6B62]">
-                        Raasi Net Weight
+                        {t('purchases.netTobaccoWeight')}
                       </p>
                       <p className="text-sm font-bold text-[#176B45] mt-0.5 tabular-nums">
                         {formatNumber(raasiNetWeight)} {form.quantityUnit.toLowerCase()}
@@ -1285,12 +1280,12 @@ export default function PurchasesPage() {
 
                 <div className="p-2.5 rounded-xl bg-amber-50/75 border border-[#C5A46D]/60">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[#8E6C32] mb-1.5">
-                    Kurusu Summary
+                    {t('purchases.kurusuSummary')}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="px-2.5 py-1.5 rounded-lg bg-white/95 border border-[#C5A46D]/45">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6A7870]">
-                        Kurusu Muttai Count
+                        {t('purchases.kurusu')}
                       </p>
                       <p className="text-sm font-bold text-[#0B2B20] mt-0.5 tabular-nums">
                         {kurusuMuttaiCount}
@@ -1298,7 +1293,7 @@ export default function PurchasesPage() {
                     </div>
                     <div className="px-2.5 py-1.5 rounded-lg bg-white/95 border border-[#C5A46D]/45">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6A7870]">
-                        Kurusu Net Weight
+                        {t('purchases.netTobaccoWeight')}
                       </p>
                       <p className="text-sm font-bold text-amber-800 mt-0.5 tabular-nums">
                         {formatNumber(kurusuNetWeight)} {form.quantityUnit.toLowerCase()}
@@ -1317,7 +1312,7 @@ export default function PurchasesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Select
-              label="Quantity Unit"
+              label={t('purchases.quantity')}
               value={form.quantityUnit}
               onChange={(e) => setForm({ ...form, quantityUnit: e.target.value })}
               options={[
@@ -1328,7 +1323,7 @@ export default function PurchasesPage() {
               ]}
             />
             <Input
-              label="Raasi Rate Per Unit (₹)"
+              label={t('purchases.raasiRate')}
               type="number"
               step="0.01"
               min="0"
@@ -1338,7 +1333,7 @@ export default function PurchasesPage() {
               placeholder="e.g. 150"
             />
             <Input
-              label="Kurusu Rate Per Unit (₹)"
+              label={t('purchases.kurusuRate')}
               type="number"
               step="0.01"
               min="0"
@@ -1351,7 +1346,7 @@ export default function PurchasesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
-              label="Truck Rent (₹)"
+              label={t('purchases.truckRent')}
               type="number"
               min="0"
               leftIcon={Truck}
@@ -1359,7 +1354,7 @@ export default function PurchasesPage() {
               onChange={(e) => setForm({ ...form, truckRent: e.target.value })}
             />
             <Input
-              label="Labour Cost (₹)"
+              label={t('purchases.labourCost')}
               type="number"
               min="0"
               leftIcon={Users}
@@ -1367,7 +1362,7 @@ export default function PurchasesPage() {
               onChange={(e) => setForm({ ...form, labourCost: e.target.value })}
             />
             <Input
-              label="Other Expenses (₹)"
+              label={t('purchases.otherExpenses')}
               type="number"
               min="0"
               leftIcon={Receipt}
@@ -1385,16 +1380,16 @@ export default function PurchasesPage() {
           >
             <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 backdrop-blur-sm">
               <p className="text-[10px] uppercase tracking-wider text-[#F7E8C8] font-semibold">
-                Farmer Leaf Cost
+                {t('purchases.farmerLeafCost')}
               </p>
               <p className="text-base font-bold text-white mt-0.5 tabular-nums">
                 {formatCurrency(purchaseAmount)}
               </p>
-              <p className="text-[10px] text-white/70">Payable to farmer</p>
+              <p className="text-[10px] text-white/70">{t('purchases.payableToFarmers')}</p>
             </div>
             <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 backdrop-blur-sm">
               <p className="text-[10px] uppercase tracking-wider text-white/80 font-semibold">
-                Truck / Labour / Other
+                {t('purchases.overheadsTotal')}
               </p>
               <p className="text-base font-bold text-white mt-0.5 tabular-nums">
                 {formatCurrency(extraExpensesTotal)}
@@ -1406,28 +1401,26 @@ export default function PurchasesPage() {
             <div className="p-2.5 rounded-xl bg-[#C5A46D]/20 border border-[#C5A46D]/40 backdrop-blur-sm">
               <p className="text-[10px] uppercase tracking-wider text-[#F7E8C8] font-semibold flex items-center gap-1">
                 <Sparkles className="w-3 h-3" />
-                Overall Business Cost
+                {t('purchases.overallBusinessCost')}
               </p>
               <p className="text-base font-bold text-[#F7E8C8] mt-0.5 tabular-nums">
                 {formatCurrency(totalPurchaseCost)}
               </p>
-              <p className="text-[10px] text-white/75">Leaf + Overhead</p>
             </div>
             <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 backdrop-blur-sm">
               <p className="text-[10px] uppercase tracking-wider text-rose-200 font-semibold">
-                Farmer Balance Due
+                {t('purchases.farmerBalance')}
               </p>
               <p className="text-base font-bold text-rose-100 mt-0.5 tabular-nums">
                 {formatCurrency(remaining)}
               </p>
-              <p className="text-[10px] text-white/70">Leaf Cost - Paid</p>
               {remaining > 0 && (
                 <button
                   type="button"
                   onClick={() => setForm({ ...form, amountPaid: String(purchaseAmount) })}
                   className="mt-1 text-[11px] font-semibold text-[#F7E8C8] underline hover:text-white transition-colors"
                 >
-                  Pay Full Balance Due
+                  {t('purchases.payFarmerBalance')}
                 </button>
               )}
             </div>
@@ -1435,7 +1428,7 @@ export default function PurchasesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
-              label="Amount Paid to Farmer (₹)"
+              label={t('purchases.amountPaidToFarmer')}
               type="number"
               min="0"
               max={purchaseAmount || undefined}
@@ -1444,20 +1437,20 @@ export default function PurchasesPage() {
               onChange={(e) => setForm({ ...form, amountPaid: e.target.value })}
             />
             <Input
-              label="Target Warehouse Location"
+              label={t('common.warehouseLocation')}
               leftIcon={MapPin}
               value={form.warehouseLocation}
               onChange={(e) => setForm({ ...form, warehouseLocation: e.target.value })}
-              placeholder="e.g. Warehouse-A (Bay 1)"
+              placeholder="Warehouse-A"
             />
           </div>
 
           <Textarea
-            label="Purchase Notes"
+            label={t('purchases.purchaseNotes')}
             leftIcon={FileText}
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            placeholder="Moisture grade, leaf color, transport lorry number..."
+            placeholder={t('common.notes')}
           />
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E4E7DF]">
@@ -1469,10 +1462,10 @@ export default function PurchasesPage() {
                 resetForm();
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" loading={submitting} className="hover:-translate-y-0.5 transition-all">
-              {editing ? 'Update Purchase' : 'Save Purchase & Generate Batch'}
+              {t('purchases.savePurchase')}
             </Button>
           </div>
         </form>
@@ -1782,7 +1775,7 @@ export default function PurchasesPage() {
       <Modal
         isOpen={!!payModal}
         onClose={() => setPayModal(null)}
-        title="Pay Farmer Balance Due"
+        title={t('purchases.payFarmerBalance')}
         subtitle={`${payModal?.purchaseNumber} — ${payModal?.farmerName}`}
         headerIcon={<Wallet className="w-5 h-5" />}
         size="sm"
@@ -1794,15 +1787,15 @@ export default function PurchasesPage() {
             )}
             <div className="p-4 rounded-2xl bg-gradient-to-br from-[#0B2B20] via-[#124A35] to-[#176B45] border border-[#C5A46D]/45 text-white space-y-2 text-sm shadow-md">
               <div className="flex justify-between">
-                <span className="text-white/80">Farmer Leaf Cost:</span>
+                <span className="text-white/80">{t('purchases.farmerLeafCost')}:</span>
                 <strong className="tabular-nums">{formatCurrency(payModal.purchaseAmount)}</strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-white/80">Already Paid to Farmer:</span>
+                <span className="text-white/80">{t('common.paid')}:</span>
                 <strong className="text-emerald-200 tabular-nums">{formatCurrency(payModal.amountPaid)}</strong>
               </div>
               <div className="flex justify-between pt-2 border-t border-white/15">
-                <span className="font-semibold text-[#F7E8C8]">Farmer Balance Due:</span>
+                <span className="font-semibold text-[#F7E8C8]">{t('purchases.farmerBalance')}:</span>
                 <span className="font-bold text-rose-200 tabular-nums">
                   {formatCurrency(payModal.remainingPayment)}
                 </span>
@@ -1811,7 +1804,7 @@ export default function PurchasesPage() {
 
             <div>
               <Input
-                label="Payment Amount to Pay Now (₹)"
+                label={t('purchases.amountToPay')}
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -1821,32 +1814,15 @@ export default function PurchasesPage() {
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
               />
-              <div className="flex items-center justify-between mt-1.5 text-xs">
-                <span className="text-[#5C6B62]">
-                  Remaining after payment:{' '}
-                  <strong className="text-[#0B2B20] tabular-nums">
-                    {formatCurrency(
-                      Math.max(0, (Number(payModal.remainingPayment) || 0) - (Number(payAmount) || 0))
-                    )}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPayAmount(String(payModal.remainingPayment))}
-                  className="font-semibold text-[#176B45] underline hover:text-[#0B2B20] transition-colors"
-                >
-                  Pay Full Due
-                </button>
-              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E7DF]">
               <Button type="button" variant="secondary" onClick={() => setPayModal(null)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" loading={submitting} className="hover:-translate-y-0.5 transition-all">
                 <Wallet className="w-4 h-4" />
-                Confirm Farmer Payment
+                {t('purchases.recordBalancePayment')}
               </Button>
             </div>
           </form>

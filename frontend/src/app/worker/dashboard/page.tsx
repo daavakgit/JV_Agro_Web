@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   WorkerCard,
   WorkerKpiCard,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 
 export default function WorkerDashboardPage() {
+  const { t, tStage } = useLanguage();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -61,7 +63,7 @@ export default function WorkerDashboardPage() {
   const isPieceRate = profile?.wageCalculationType === 'PUDI_COUNT';
 
   return (
-    <WorkerLayout pageTitle="My Dashboard">
+    <WorkerLayout pageTitle={t('nav.workerDashboard')}>
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
 
       {loading ? (
@@ -93,7 +95,7 @@ export default function WorkerDashboardPage() {
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <span className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-[#B08D57]">
-                    Welcome Back
+                    {t('workerPortal.welcomeBack')}
                   </span>
                   <span className="w-1 h-1 rounded-full bg-[#D8C29A]" />
                   <span className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-[#F5F3ED] border border-[#E8E3D9] text-[#242923]">
@@ -107,18 +109,18 @@ export default function WorkerDashboardPage() {
 
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-1 text-[13px] text-[#85877F]">
                   <span>
-                    Current Week{' '}
+                    {t('workerPortal.currentWeek')}{' '}
                     <span className="mx-1 text-[#D8C29A]">—</span>
                     <strong className="font-medium text-[#242923]">
                       {data.currentWeek?.periodLabel}
                     </strong>
                   </span>
                   <span>
-                    {isPieceRate ? 'Piece Rate' : 'Daily Wage'}{' '}
+                    {isPieceRate ? t('common.pieceRate') : t('common.dailyWage')}{' '}
                     <span className="mx-1 text-[#D8C29A]">—</span>
                     <strong className="font-semibold text-[#242923] tabular-nums">
                       {formatCurrency(profile.defaultRate)}
-                      {isPieceRate ? '/pudi' : '/day'}
+                      {isPieceRate ? `/${t('common.pudi')}` : `/${t('common.day')}`}
                     </strong>
                   </span>
                 </div>
@@ -130,14 +132,14 @@ export default function WorkerDashboardPage() {
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#171A18] text-[#F5F3ED] hover:bg-[#242923] border border-[#171A18] text-[13px] font-medium transition-all duration-250 active:scale-[0.985]"
                 >
                   <Wallet className="w-4 h-4 text-[#D8C29A] stroke-[1.7]" />
-                  My Salary History
+                  {t('workerPortal.mySalaryHistory')}
                 </Link>
                 <Link
                   href="/worker/profile"
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFFEFA] text-[#242923] hover:bg-[#F5F3ED] border border-[#D8C29A] text-[13px] font-medium transition-all duration-250 active:scale-[0.985]"
                 >
                   <UserCheck className="w-4 h-4 text-[#B08D57] stroke-[1.7]" />
-                  My Profile
+                  {t('workerPortal.myProfile')}
                 </Link>
               </div>
             </div>
@@ -146,7 +148,7 @@ export default function WorkerDashboardPage() {
           {/* 5 Financial KPI Cards (Unified Obsidian/Bronze/Ivory Palette) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <WorkerKpiCard
-              title="This Week's Earned Salary"
+              title={t('workerPortal.thisWeekEarnedSalary')}
               value={formatCurrency(cards.thisWeekEarnedSalary)}
               numericValue={Number(cards.thisWeekEarnedSalary) || 0}
               formatter={formatCurrency}
@@ -156,31 +158,31 @@ export default function WorkerDashboardPage() {
               delay={0.05}
             />
             <WorkerKpiCard
-              title="Total Salary Received"
+              title={t('workerPortal.totalSalaryReceived')}
               value={formatCurrency(cards.totalSalaryReceived)}
               numericValue={Number(cards.totalSalaryReceived) || 0}
               formatter={formatCurrency}
-              subtitle="All paid statements"
+              subtitle={t('workerPortal.allPaidStatements')}
               icon={Wallet}
               tone="charcoal"
               delay={0.1}
             />
             <WorkerKpiCard
-              title="Outstanding Advance"
+              title={t('workerPortal.outstandingAdvance')}
               value={formatCurrency(cards.currentOutstandingAdvance)}
               numericValue={Number(cards.currentOutstandingAdvance) || 0}
               formatter={formatCurrency}
-              subtitle="Remaining advance balance"
+              subtitle={t('workerPortal.remainingAdvanceBalance')}
               icon={HandCoins}
               tone={Number(cards.currentOutstandingAdvance) > 0 ? 'alert' : 'stone'}
               delay={0.15}
             />
             <WorkerKpiCard
-              title={isPieceRate ? "This Week's Work Units" : "This Week's Work Days"}
+              title={isPieceRate ? t('workerPortal.thisWeekWorkUnits') : t('workerPortal.thisWeekWorkDays')}
               value={
                 isPieceRate
-                  ? `${formatNumber(cards.thisWeekWorkUnits)} pudi`
-                  : `${formatNumber(cards.thisWeekWorkDays)} days`
+                  ? `${formatNumber(cards.thisWeekWorkUnits)} ${t('common.pudi')}`
+                  : `${formatNumber(cards.thisWeekWorkDays)} ${t('common.days')}`
               }
               numericValue={
                 isPieceRate
@@ -189,20 +191,20 @@ export default function WorkerDashboardPage() {
               }
               formatter={(v) =>
                 isPieceRate
-                  ? `${formatNumber(Math.round(v))} pudi`
-                  : `${formatNumber(Math.round(v))} days`
+                  ? `${formatNumber(Math.round(v))} ${t('common.pudi')}`
+                  : `${formatNumber(Math.round(v))} ${t('common.days')}`
               }
-              subtitle={`${cards.thisWeekWorkDays || 0} day(s) logged this week`}
+              subtitle={t('workerPortal.daysLoggedThisWeek', { count: cards.thisWeekWorkDays || 0 })}
               icon={ClipboardList}
               tone="stone"
               delay={0.2}
             />
             <WorkerKpiCard
-              title="Pending Salary"
+              title={t('workerPortal.pendingSalary')}
               value={formatCurrency(cards.pendingSalary)}
               numericValue={Number(cards.pendingSalary) || 0}
               formatter={formatCurrency}
-              subtitle={cards.pendingSalary > 0 ? 'Unsettled / balance due' : 'All settled'}
+              subtitle={cards.pendingSalary > 0 ? t('workerPortal.unsettledBalanceDue') : t('workerPortal.allSettled')}
               icon={Clock}
               tone={cards.pendingSalary > 0 ? 'alert' : 'charcoal'}
               delay={0.25}
@@ -220,7 +222,7 @@ export default function WorkerDashboardPage() {
                 <div className="px-6 py-4 border-b border-[#E8E3D9] bg-[#FAF8F4] flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-[14px] font-semibold text-[#242923] tracking-[-0.01em]">
-                      This Week&apos;s Work Log
+                      {t('workerPortal.thisWeekWorkLog')}
                     </h3>
                     <p className="text-xs text-[#85877F] mt-0.5">{data.currentWeek?.periodLabel}</p>
                   </div>
@@ -228,24 +230,24 @@ export default function WorkerDashboardPage() {
                     href="/worker/work-logs"
                     className="text-xs font-medium text-[#B08D57] hover:text-[#242923] transition-colors inline-flex items-center gap-1 shrink-0"
                   >
-                    View All <ArrowRight className="w-3.5 h-3.5" />
+                    {t('common.viewAll')} <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
 
                 {!data.thisWeekLogs?.length ? (
                   <WorkerEmptyState
-                    title="No work logged yet"
-                    description="Your daily work records for this week will appear here once entered."
+                    title={t('workerPortal.noWorkLoggedYet')}
+                    description={t('workerPortal.noWorkLoggedDesc')}
                   />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-[13.5px]">
                       <thead className="bg-[#F5F3ED]/70 text-[10.5px] uppercase tracking-[0.14em] text-[#85877F] border-b border-[#E8E3D9]">
                         <tr>
-                          <th className="text-left px-5 py-3.5 font-semibold">Date</th>
-                          <th className="text-left px-5 py-3.5 font-semibold">Work Type</th>
-                          <th className="text-right px-5 py-3.5 font-semibold">Units</th>
-                          <th className="text-right px-5 py-3.5 font-semibold">Earned</th>
+                          <th className="text-left px-5 py-3.5 font-semibold">{t('common.date')}</th>
+                          <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.processingWorkType')}</th>
+                          <th className="text-right px-5 py-3.5 font-semibold">{t('workerPortal.unitsDaysWorked')}</th>
+                          <th className="text-right px-5 py-3.5 font-semibold">{t('workerPortal.earnedAmount')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EFECE4]">
@@ -260,7 +262,7 @@ export default function WorkerDashboardPage() {
                             </td>
                             <td className="px-5 py-3.5">
                               <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#F5F3ED] text-[#242923] border border-[#E8E3D9]">
-                                {log.workType}
+                                {tStage(log.workType)}
                               </span>
                             </td>
                             <td className="px-5 py-3.5 text-right text-[#242923] tabular-nums">
@@ -288,24 +290,24 @@ export default function WorkerDashboardPage() {
                 <div className="px-6 py-4 border-b border-[#E8E3D9] bg-[#FAF8F4] flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-[14px] font-semibold text-[#242923] tracking-[-0.01em]">
-                      My Recent Salary Statements
+                      {t('workerPortal.recentSalaryStatements')}
                     </h3>
                     <p className="text-xs text-[#85877F] mt-0.5">
-                      Finalized weekly payouts &amp; receipts
+                      {t('workerPortal.finalizedWeeklyPayouts')}
                     </p>
                   </div>
                   <Link
                     href="/worker/salaries"
                     className="text-xs font-medium text-[#B08D57] hover:text-[#242923] transition-colors inline-flex items-center gap-1 shrink-0"
                   >
-                    View All <ArrowRight className="w-3.5 h-3.5" />
+                    {t('common.viewAll')} <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
 
                 {!data.recentSalaries?.length ? (
                   <WorkerEmptyState
-                    title="No salary statements yet"
-                    description="Finalized weekly salary statements and receipts will appear here."
+                    title={t('workerPortal.noSalaryStatementsYet')}
+                    description={t('workerPortal.noSalaryStatementsDesc')}
                   />
                 ) : (
                   <div className="divide-y divide-[#EFECE4]">
@@ -323,10 +325,10 @@ export default function WorkerDashboardPage() {
                         </div>
                         <div className="text-right">
                           <p className="text-[14px] font-semibold text-[#242923] tabular-nums">
-                            Paid {formatCurrency(sal.amountPaid)}
+                            {t('common.paid')} {formatCurrency(sal.amountPaid)}
                           </p>
                           <p className="text-[11px] text-[#85877F] tabular-nums mt-0.5">
-                            Gross {formatCurrency(sal.grossSalary)} • Deducted{' '}
+                            {t('workerPortal.grossSalary')} {formatCurrency(sal.grossSalary)} • {t('workerPortal.advanceDeducted')}{' '}
                             {formatCurrency(sal.advanceDeduction)}
                           </p>
                         </div>
@@ -338,7 +340,7 @@ export default function WorkerDashboardPage() {
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#D8C29A] bg-[#FFFEFA] text-[#242923] hover:bg-[#171A18] hover:text-[#F5F3ED] hover:border-[#171A18] transition-colors duration-250"
                           >
                             <Printer className="w-3.5 h-3.5" />
-                            Receipt
+                            {t('common.receipt')}
                           </button>
                         </div>
                       </div>
@@ -355,7 +357,7 @@ export default function WorkerDashboardPage() {
       <Modal
         isOpen={!!receipt}
         onClose={() => setReceipt(null)}
-        title="My Weekly Salary Receipt"
+        title={t('workerPortal.myWeeklySalaryReceipt')}
         subtitle={receipt?.salaryNumber}
         size="md"
         variant="worker"
@@ -365,18 +367,18 @@ export default function WorkerDashboardPage() {
           <div className="space-y-4 print-container">
             <div className="text-center border-b border-[#E8E3D9] pb-3.5">
               <h2 className="text-lg font-semibold tracking-[0.06em] text-[#242923] uppercase">
-                J&amp;V Agro Industries
+                {t('brand.name')}
               </h2>
               <p className="text-[10.5px] text-[#B08D57] font-medium uppercase tracking-[0.22em] mt-0.5">
-                Rooted in Tradition. Built on Trust.
+                {t('brand.tagline')}
               </p>
-              <p className="text-xs text-[#85877F] mt-1">Worker Salary Payment Receipt</p>
+              <p className="text-xs text-[#85877F] mt-1">{t('workerPortal.workerSalaryPaymentReceipt')}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs bg-[#F5F3ED] p-4 rounded-xl border border-[#E8E3D9]">
               <div>
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Receipt #
+                  {t('workerPortal.receiptNo')}
                 </span>
                 <strong className="font-mono text-[#B08D57] mt-0.5 block">
                   {receipt.salaryNumber}
@@ -384,7 +386,7 @@ export default function WorkerDashboardPage() {
               </div>
               <div className="text-right">
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Payment Date
+                  {t('workerPortal.paymentDate')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">
                   {formatDate(receipt.paymentDate || receipt.createdAt)}
@@ -392,13 +394,13 @@ export default function WorkerDashboardPage() {
               </div>
               <div>
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Worker Name
+                  {t('workerPortal.workerName')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">{receipt.workerName}</strong>
               </div>
               <div className="text-right">
                 <span className="text-[#85877F] uppercase tracking-wider text-[10px] block">
-                  Salary Week
+                  {t('workerPortal.salaryWeek')}
                 </span>
                 <strong className="text-[#242923] mt-0.5 block">{receipt.periodLabel}</strong>
               </div>
@@ -406,33 +408,33 @@ export default function WorkerDashboardPage() {
 
             <div className="border border-[#E8E3D9] rounded-xl overflow-hidden text-sm bg-[#FFFEFA]">
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4]">
-                <span className="text-[#85877F]">Gross Salary</span>
+                <span className="text-[#85877F]">{t('workerPortal.grossSalary')}</span>
                 <strong className="text-[#242923] tabular-nums">
                   {formatCurrency(receipt.grossSalary)}
                 </strong>
               </div>
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4]">
-                <span className="text-[#85877F]">Total Advance</span>
+                <span className="text-[#85877F]">{t('workerPortal.totalAdvance')}</span>
                 <strong className="text-[#242923] tabular-nums">
                   {formatCurrency(receipt.totalAdvance)}
                 </strong>
               </div>
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4] text-[#8F6532]">
-                <span>Advance Deduction</span>
+                <span>{t('workerPortal.advanceDeduction')}</span>
                 <strong className="tabular-nums">-{formatCurrency(receipt.advanceDeduction)}</strong>
               </div>
               <div className="flex justify-between px-4 py-2.5 border-b border-[#EFECE4] font-medium text-[#242923]">
-                <span>Net Salary</span>
+                <span>{t('workerPortal.netSalary')}</span>
                 <strong className="tabular-nums">{formatCurrency(receipt.netSalary)}</strong>
               </div>
               <div className="flex justify-between px-4 py-3 bg-[#171A18] font-semibold text-[#F5F3ED] border-b border-[#2B302C]">
-                <span>Amount Paid</span>
+                <span>{t('workerPortal.amountPaid')}</span>
                 <span className="text-[#D8C29A] tabular-nums">
                   {formatCurrency(receipt.amountPaid)}
                 </span>
               </div>
               <div className="flex justify-between px-4 py-2.5 text-[#7C4A22]">
-                <span>Remaining Advance Balance</span>
+                <span>{t('workerPortal.remainingAdvanceBalance')}</span>
                 <strong className="tabular-nums">{formatCurrency(receipt.outstandingAdvance)}</strong>
               </div>
             </div>
@@ -443,7 +445,7 @@ export default function WorkerDashboardPage() {
                 onClick={() => setReceipt(null)}
                 className="px-4 py-2 rounded-xl text-[13px] font-medium bg-[#F5F3ED] border border-[#E8E3D9] hover:border-[#D8C29A] text-[#242923] transition-colors"
               >
-                Close
+                {t('common.close')}
               </button>
               <button
                 type="button"
@@ -451,7 +453,7 @@ export default function WorkerDashboardPage() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-medium bg-[#171A18] text-[#F5F3ED] hover:bg-[#242923] transition-colors"
               >
                 <Printer className="w-4 h-4 text-[#D8C29A]" />
-                Print Receipt
+                {t('common.printReceipt')}
               </button>
             </div>
           </div>

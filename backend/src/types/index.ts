@@ -25,10 +25,13 @@ export interface AuthUser {
   permissions: string[];
   workerId?: string | null;
   mustChangePassword?: boolean;
+  preferredLanguage?: 'en' | 'ta';
 }
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
+  sessionId?: string;
+  csrfToken?: string;
 }
 
 export type ProcessingStage =

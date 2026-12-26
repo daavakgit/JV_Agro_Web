@@ -1,8 +1,14 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
-import api, { resolvePortalFromPath } from '@/lib/api';
+import { useRouter } from 'next/navigation';
+import api, {
+  clearTabCsrfToken,
+  clearTabSessionRef,
+  getTabSessionRef,
+  setTabCsrfToken,
+  setTabSessionRef,
+} from '@/lib/api';
 
 export interface UserProfile {
   id: string;
@@ -14,6 +20,7 @@ export interface UserProfile {
   status: string;
   workerId?: string | null;
   mustChangePassword?: boolean;
+  preferredLanguage?: 'en' | 'ta';
 }
 
 interface AuthContextType {
@@ -22,7 +29,7 @@ interface AuthContextType {
   isAdmin: boolean;
   isWorker: boolean;
   hasPermission: (permission: string) => boolean;
-  login: (userOrToken: UserProfile | string, maybeUser?: UserProfile) => void;
+  login: (sessionRef: string, csrfToken: string, nextUser: UserProfile) => void;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -32,43 +39,43 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const pathname = usePathname();
   const router = useRouter();
 
-  const currentPortal = resolvePortalFromPath(pathname);
-
-  // One-time cleanup of legacy shared localStorage credentials so old tokens never interfere across tabs
+  // Initialize ONLY this tab's session using its own per-tab opaque sessionRef + HttpOnly browser cookie.
+  // Never reads or writes shared localStorage authentication state.
   useEffect(() => {
+    let active = true;
+
+    // One-time cleanup of legacy shared localStorage credentials
     try {
       localStorage.removeItem('jv_agro_token');
       localStorage.removeItem('jv_agro_user');
     } catch {
-      // ignore storage errors
+      // ignore storage access issues
     }
-  }, []);
 
-  // Verify the active tab's portal session directly with the backend via HttpOnly cookie
-  useEffect(() => {
-    let active = true;
-
-    // On /login, do not auto-redirect using another tab's cookie
-    if (pathname === '/login' || pathname?.startsWith('/login/')) {
+    const sessionRef = getTabSessionRef();
+    if (!sessionRef) {
+      setUser(null);
+      clearTabCsrfToken();
       setLoading(false);
       return;
     }
 
-    const portalHeader = currentPortal ? { 'X-JV-Portal': currentPortal } : undefined;
-    setLoading(true);
-
     api
-      .get('/auth/me', portalHeader ? { headers: portalHeader } : undefined)
+      .get('/auth/me')
       .then((res) => {
         if (!active) return;
         const verifiedUser: UserProfile | null = res.data?.user || null;
+        if (res.data?.csrfToken) {
+          setTabCsrfToken(res.data.csrfToken);
+        }
         setUser(verifiedUser);
       })
       .catch(() => {
         if (!active) return;
+        clearTabSessionRef();
+        clearTabCsrfToken();
         setUser(null);
       })
       .finally(() => {
@@ -78,13 +85,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [currentPortal, pathname === '/login']);
+  }, []);
 
   const login = useCallback(
-    (userOrToken: UserProfile | string, maybeUser?: UserProfile) => {
-      const nextUser =
-        typeof userOrToken === 'string' ? maybeUser || null : userOrToken;
-      if (!nextUser) return;
+    (sessionRef: string, csrfToken: string, nextUser: UserProfile) => {
+      setTabSessionRef(sessionRef);
+      setTabCsrfToken(csrfToken);
       setUser(nextUser);
       setLoading(false);
       if (nextUser.role === 'WORKER') {
@@ -97,25 +103,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    const targetPortal = currentPortal || (user?.role === 'WORKER' ? 'worker' : 'admin');
+    // Capture headers via interceptor and revoke ONLY this tab's server-side session
     api
-      .post('/auth/logout', undefined, { headers: { 'X-JV-Portal': targetPortal } })
-      .catch(() => {});
-    setUser(null);
-    router.push('/login');
-  }, [currentPortal, user?.role, router]);
+      .post('/auth/logout')
+      .catch(() => {})
+      .finally(() => {
+        clearTabSessionRef();
+        clearTabCsrfToken();
+        setUser(null);
+        router.push('/login');
+      });
+  }, [router]);
 
   const refreshUser = useCallback(async () => {
+    if (!getTabSessionRef()) return;
     try {
-      const targetPortal = currentPortal || (user?.role === 'WORKER' ? 'worker' : 'admin');
-      const res = await api.get('/auth/me', { headers: { 'X-JV-Portal': targetPortal } });
+      const res = await api.get('/auth/me');
+      if (res.data?.csrfToken) {
+        setTabCsrfToken(res.data.csrfToken);
+      }
       if (res.data?.user) {
         setUser(res.data.user);
       }
     } catch {
-      // ignore
+      // ignore transient failures
     }
-  }, [currentPortal, user?.role]);
+  }, []);
 
   const isAdmin = user?.role === 'ADMIN';
   const isWorker = user?.role === 'WORKER';

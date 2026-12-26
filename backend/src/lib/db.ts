@@ -10,6 +10,7 @@ const DATA_FILE = path.resolve(__dirname, '../../data/dev_db.json');
 // Interface definition matching Prisma schema models
 export interface IDataStore {
   users: any[];
+  userSessions: any[];
   farmers: any[];
   purchases: any[];
   purchaseMuttaiItems: any[];
@@ -70,6 +71,7 @@ class DBManager {
   private usePrisma: boolean = false;
   private memoryStore: IDataStore = {
     users: [],
+    userSessions: [],
     farmers: [],
     purchases: [],
     purchaseMuttaiItems: [],
@@ -98,6 +100,9 @@ class DBManager {
       if (fs.existsSync(DATA_FILE)) {
         const raw = fs.readFileSync(DATA_FILE, 'utf-8');
         this.memoryStore = JSON.parse(raw);
+        if (!Array.isArray(this.memoryStore.userSessions)) {
+          this.memoryStore.userSessions = [];
+        }
         if (!Array.isArray(this.memoryStore.workTypes)) {
           this.memoryStore.workTypes = [];
         }

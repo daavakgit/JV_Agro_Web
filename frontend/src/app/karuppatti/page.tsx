@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, toInputDate } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   Card,
   PageHeader,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react';
 
 export default function KaruppattiPage() {
+  const { t } = useLanguage();
   const prefersReduced = useReducedMotion();
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -155,18 +157,18 @@ export default function KaruppattiPage() {
         };
 
   return (
-    <AppLayout pageTitle="Karuppatti Procurement">
+    <AppLayout pageTitle={t('karuppatti.pageTitle')}>
       <motion.div {...sectionAnim(0)}>
         <PageHeader
-          title="Karuppatti (Palm Jaggery) Management"
-          description="Track Karuppatti muttai purchases used in Ambram tobacco curing, supplier records, and payments."
+          title={t('karuppatti.title')}
+          description={t('karuppatti.description')}
           actions={
             <Button
               onClick={() => setFormOpen(true)}
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] hover:-translate-y-0.5 px-4 py-2.5"
             >
               <Plus className="w-4 h-4 text-[#F6E6C6]" />
-              Add Karuppatti Purchase
+              {t('karuppatti.addPurchase')}
             </Button>
           }
         />
@@ -177,7 +179,7 @@ export default function KaruppattiPage() {
 
       <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard
-          title="Total Muttai Procured"
+          title={t('karuppatti.totalMuttai')}
           value={formatNumber(totalMuttai)}
           numericValue={totalMuttai}
           formatter={(v) => formatNumber(Math.round(v))}
@@ -185,7 +187,7 @@ export default function KaruppattiPage() {
           accent="gold"
         />
         <StatCard
-          title="Total Karuppatti Spend"
+          title={t('karuppatti.totalSpent')}
           value={formatCurrency(totalSpend)}
           numericValue={totalSpend}
           formatter={formatCurrency}
@@ -193,7 +195,7 @@ export default function KaruppattiPage() {
           accent="dark"
         />
         <StatCard
-          title="Pending Supplier Dues"
+          title={t('karuppatti.pendingPayable')}
           value={formatCurrency(totalPending)}
           numericValue={totalPending}
           formatter={formatCurrency}
@@ -213,7 +215,7 @@ export default function KaruppattiPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && fetchRecords()}
-                placeholder="Search supplier name..."
+                placeholder={t('karuppatti.supplierName')}
                 className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/80 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
               />
             </div>
@@ -222,17 +224,17 @@ export default function KaruppattiPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-medium focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200 cursor-pointer"
             >
-              <option value="">All Payment Status</option>
-              <option value="PAID">Paid</option>
-              <option value="PARTIAL">Partial</option>
-              <option value="PENDING">Pending</option>
+              <option value="">{t('purchases.allPaymentStatus')}</option>
+              <option value="PAID">{t('common.paid')}</option>
+              <option value="PARTIAL">{t('common.partial')}</option>
+              <option value="PENDING">{t('common.pending')}</option>
             </select>
             <Button
               variant="secondary"
               onClick={fetchRecords}
               className="px-5 py-2.5 font-semibold border-[#DFDCD0] hover:border-[#176B45]/40 hover:bg-[#E8EFE9]/60 hover:text-[#0B2B20]"
             >
-              Filter
+              {t('common.filter')}
             </Button>
           </div>
         </Card>
@@ -242,17 +244,17 @@ export default function KaruppattiPage() {
       <motion.div {...sectionAnim(0.15)}>
         <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] bg-white shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
           {loading ? (
-            <LoadingState message="Loading Karuppatti records..." />
+            <LoadingState message={t('karuppatti.loading')} />
           ) : records.length === 0 ? (
             <EmptyState
-              title="No Karuppatti purchases logged"
-              description="Record palm jaggery muttai purchases from your suppliers."
+              title={t('karuppatti.noPurchases')}
+              description={t('karuppatti.description')}
               action={
                 <Button
                   onClick={() => setFormOpen(true)}
                   className="bg-gradient-to-r from-[#176B45] to-[#0B2B20]"
                 >
-                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> Add Purchase
+                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> {t('karuppatti.addPurchase')}
                 </Button>
               }
             />
@@ -261,14 +263,14 @@ export default function KaruppattiPage() {
               <table className="w-full text-sm border-collapse">
                 <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                   <tr>
-                    <th className="text-left px-5 py-4 font-semibold">Ref #</th>
-                    <th className="text-left px-5 py-4 font-semibold">Date</th>
-                    <th className="text-left px-5 py-4 font-semibold">Supplier</th>
-                    <th className="text-right px-5 py-4 font-semibold">Muttai</th>
-                    <th className="text-right px-5 py-4 font-semibold">Rate / Muttai</th>
-                    <th className="text-right px-5 py-4 font-semibold">Total Amount</th>
-                    <th className="text-center px-5 py-4 font-semibold">Status</th>
-                    <th className="text-center px-5 py-4 font-semibold">Actions</th>
+                    <th className="text-left px-5 py-4 font-semibold">{t('purchases.refNo')}</th>
+                    <th className="text-left px-5 py-4 font-semibold">{t('common.date')}</th>
+                    <th className="text-left px-5 py-4 font-semibold">{t('karuppatti.supplierName')}</th>
+                    <th className="text-right px-5 py-4 font-semibold">{t('sales.muttai')}</th>
+                    <th className="text-right px-5 py-4 font-semibold">{t('karuppatti.ratePerMuttai')}</th>
+                    <th className="text-right px-5 py-4 font-semibold">{t('common.total')}</th>
+                    <th className="text-center px-5 py-4 font-semibold">{t('common.status')}</th>
+                    <th className="text-center px-5 py-4 font-semibold">{t('common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAECE6] bg-white">
@@ -346,7 +348,7 @@ export default function KaruppattiPage() {
       <Modal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
-        title="Record Karuppatti Purchase"
+        title={t('karuppatti.recordTitle')}
         subtitle="Total Amount = Number of Muttai × Rate Per Muttai"
         variant="luxury3d"
         headerIcon={<Package className="w-5 h-5" />}
@@ -361,7 +363,7 @@ export default function KaruppattiPage() {
             className="grid grid-cols-1 sm:grid-cols-2 gap-4"
           >
             <Input
-              label="Purchase Date"
+              label={t('karuppatti.purchaseDate')}
               leftIcon={Calendar}
               type="date"
               required
@@ -369,7 +371,7 @@ export default function KaruppattiPage() {
               onChange={(e) => setForm({ ...form, purchaseDate: e.target.value })}
             />
             <Input
-              label="Supplier Name"
+              label={t('karuppatti.supplierName')}
               leftIcon={Building2}
               required
               value={form.supplierName}
@@ -385,7 +387,7 @@ export default function KaruppattiPage() {
             className="grid grid-cols-1 sm:grid-cols-3 gap-4"
           >
             <Input
-              label="Number of Muttai"
+              label={t('karuppatti.numberOfMuttai')}
               leftIcon={Package}
               type="number"
               min="1"
@@ -394,7 +396,7 @@ export default function KaruppattiPage() {
               onChange={(e) => setForm({ ...form, numberOfMuttai: e.target.value })}
             />
             <Input
-              label="Rate Per Muttai (₹)"
+              label={t('karuppatti.ratePerMuttai')}
               leftIcon={IndianRupee}
               type="number"
               step="0.01"
@@ -404,13 +406,13 @@ export default function KaruppattiPage() {
               onChange={(e) => setForm({ ...form, ratePerMuttai: e.target.value })}
             />
             <Input
-              label="Approx. Weight (Kg)"
+              label={t('karuppatti.approxWeight')}
               leftIcon={Scale}
               type="number"
               min="0"
               value={form.quantity}
               onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-              placeholder="Optional"
+              placeholder={t('common.optional')}
             />
           </motion.div>
 
@@ -426,7 +428,7 @@ export default function KaruppattiPage() {
             />
             <span className="relative z-10 text-sm font-semibold text-[#E8EFE9] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#C5A46D]" />
-              Calculated Total Amount
+              {t('karuppatti.calculatedTotal')}
             </span>
             <span className="relative z-10 text-xl sm:text-2xl font-extrabold text-[#F6E6C6] tabular-nums">
               {formatCurrency(totalAmount)}
@@ -440,7 +442,7 @@ export default function KaruppattiPage() {
             className="grid grid-cols-1 sm:grid-cols-2 gap-4"
           >
             <Input
-              label="Amount Paid (₹)"
+              label={t('karuppatti.amountPaid')}
               leftIcon={IndianRupee}
               type="number"
               min="0"
@@ -450,7 +452,7 @@ export default function KaruppattiPage() {
               placeholder={String(totalAmount)}
             />
             <Input
-              label="Supplier Phone"
+              label={t('karuppatti.supplierPhone')}
               leftIcon={Phone}
               value={form.supplierPhone}
               onChange={(e) => setForm({ ...form, supplierPhone: e.target.value })}
@@ -464,11 +466,11 @@ export default function KaruppattiPage() {
             transition={{ duration: 0.24, delay: prefersReduced ? 0 : 0.2 }}
           >
             <Textarea
-              label="Notes"
+              label={t('common.notes')}
               leftIcon={FileText}
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Grade, moisture, batch allocation..."
+              placeholder={t('common.notes')}
             />
           </motion.div>
 
@@ -479,14 +481,14 @@ export default function KaruppattiPage() {
               onClick={() => setFormOpen(false)}
               className="bg-[#F7F5EE] text-[#26342D] border border-[#C5A46D]/45 hover:bg-[#EFECE0] hover:border-[#C5A46D]/75 hover:-translate-y-0.5 px-5 py-2.5 shadow-sm"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               loading={submitting}
               className="bg-gradient-to-r from-[#176B45] via-[#135A39] to-[#0B2B20] border border-[#C5A46D]/45 text-white hover:from-[#125537] hover:to-[#081F17] hover:scale-[1.02] hover:-translate-y-0.5 shadow-[0_10px_24px_-6px_rgba(23,107,69,0.52)] hover:shadow-[0_14px_30px_-6px_rgba(197,164,109,0.38)] px-6 py-2.5"
             >
-              Save Karuppatti Purchase
+              {t('common.save')}
             </Button>
           </div>
         </form>

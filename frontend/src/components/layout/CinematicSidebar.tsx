@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ChevronRight, ChevronsLeft, X, Sprout } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/context/LanguageContext';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 
 export interface SidebarNavItem {
@@ -97,6 +98,7 @@ export function CinematicSidebar({
   const [collapsed, setCollapsed] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
   const prefersReduced = useReducedMotion();
+  const { t } = useLanguage();
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
@@ -156,7 +158,7 @@ export function CinematicSidebar({
             <BrandLogo variant="light" size="sm" iconOnly={isCompact} animated={!prefersReduced} />
             {!isCompact && (
               <span className="mt-1 pl-[42px] text-[9px] font-semibold tracking-[0.2em] uppercase text-[#C5A46D]">
-                Industries ERP
+                {t('brand.erp')}
               </span>
             )}
           </Link>

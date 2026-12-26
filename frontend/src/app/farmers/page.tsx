@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   Card,
   PageHeader,
@@ -21,6 +22,7 @@ import {
 import { Plus, Search, Eye, Pencil, Trash2, Users, Phone, MapPin, IndianRupee, Leaf, User, Home, FileText } from 'lucide-react';
 
 export default function FarmersPage() {
+  const { t } = useLanguage();
   const [farmers, setFarmers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -156,18 +158,18 @@ export default function FarmersPage() {
         };
 
   return (
-    <AppLayout pageTitle="Farmer Management" backdrop="luxury-ivory">
+    <AppLayout pageTitle={t('farmers.pageTitle')} backdrop="luxury-ivory">
       <motion.div {...sectionAnim(0)}>
         <PageHeader
-          title="Farmer Directory & Procurement Ledgers"
-          description="Manage tobacco growers, contact records, total procurement volume, and pending settlements."
+          title={t('farmers.title')}
+          description={t('farmers.description')}
           actions={
             <Button
               onClick={openAdd}
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] shadow-[0_8px_20px_-6px_rgba(23,107,69,0.48)] hover:-translate-y-0.5 px-4 py-2.5"
             >
               <Plus className="w-4 h-4 text-[#F6E6C6]" />
-              Add Farmer
+              {t('farmers.addFarmer')}
             </Button>
           }
         />
@@ -178,7 +180,7 @@ export default function FarmersPage() {
 
       <motion.div {...sectionAnim(0.05)} className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <StatCard
-          title="Registered Farmers"
+          title={t('farmers.registeredFarmers')}
           value={farmers.length}
           numericValue={farmers.length}
           formatter={(v) => formatNumber(Math.round(v))}
@@ -186,15 +188,15 @@ export default function FarmersPage() {
           accent="green"
         />
         <StatCard
-          title="Total Tobacco Supplied"
-          value={`${formatNumber(totalPurchasedQtyAll)} Kg`}
+          title={t('farmers.totalSupplied')}
+          value={`${formatNumber(totalPurchasedQtyAll)} ${t('common.kg')}`}
           numericValue={totalPurchasedQtyAll}
-          formatter={(v) => `${formatNumber(Math.round(v))} Kg`}
+          formatter={(v) => `${formatNumber(Math.round(v))} ${t('common.kg')}`}
           icon={MapPin}
           accent="gold"
         />
         <StatCard
-          title="Total Pending Payables"
+          title={t('farmers.totalPendingPayables')}
           value={formatCurrency(totalPendingAll)}
           numericValue={totalPendingAll}
           formatter={formatCurrency}
@@ -214,7 +216,7 @@ export default function FarmersPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && fetchFarmers()}
-                placeholder="Search by farmer name, phone, or village..."
+                placeholder={t('farmers.searchPlaceholder')}
                 className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#FAF9F5] border border-[#E2E4DC] rounded-xl text-[#0B2B20] placeholder:text-[#7A857D]/80 focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200"
               />
             </div>
@@ -224,7 +226,7 @@ export default function FarmersPage() {
                 onChange={(e) => setVillageFilter(e.target.value)}
                 className="w-full sm:w-48 px-3.5 py-2.5 text-sm border border-[#E2E4DC] rounded-xl bg-[#FAF9F5] text-[#0B2B20] font-medium focus:outline-none focus:bg-white focus:border-[#176B45] focus:ring-2 focus:ring-[#176B45]/15 transition-all duration-200 cursor-pointer"
               >
-                <option value="">All Villages</option>
+                <option value="">{t('farmers.allVillages')}</option>
                 {villages.map((v) => (
                   <option key={v} value={v}>{v}</option>
                 ))}
@@ -235,7 +237,7 @@ export default function FarmersPage() {
               onClick={fetchFarmers}
               className="px-5 py-2.5 font-semibold border-[#DFDCD0] hover:border-[#176B45]/40 hover:bg-[#E8EFE9]/60 hover:text-[#0B2B20]"
             >
-              Search
+              {t('common.search')}
             </Button>
           </div>
         </Card>
@@ -245,17 +247,17 @@ export default function FarmersPage() {
       <motion.div {...sectionAnim(0.15)}>
         <Card className="overflow-hidden rounded-2xl border-[#DFDCD0] bg-white shadow-[0_14px_38px_-14px_rgba(11,43,32,0.14)]">
           {loading ? (
-            <LoadingState message="Loading farmer directory..." />
+            <LoadingState message={t('farmers.loadingFarmers')} />
           ) : farmers.length === 0 ? (
             <EmptyState
-              title="No farmers found"
-              description="Register your first tobacco farmer to start recording purchases."
+              title={t('farmers.noFarmers')}
+              description={t('farmers.noFarmersDesc')}
               action={
                 <Button
                   onClick={openAdd}
                   className="bg-gradient-to-r from-[#176B45] to-[#0B2B20]"
                 >
-                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> Add Farmer
+                  <Plus className="w-4 h-4 text-[#F6E6C6]" /> {t('farmers.addFarmer')}
                 </Button>
               }
             />
@@ -264,14 +266,14 @@ export default function FarmersPage() {
               <table className="w-full text-sm border-collapse">
                 <thead className="bg-[#0B2B20] text-[11px] uppercase tracking-[0.09em] text-[#F7F5EE] border-b-2 border-[#C5A46D]">
                   <tr>
-                    <th className="text-left px-6 py-4 font-semibold">Farmer Name</th>
-                    <th className="text-left px-6 py-4 font-semibold">Phone</th>
-                    <th className="text-left px-6 py-4 font-semibold">Village</th>
-                    <th className="text-right px-6 py-4 font-semibold">Total Qty</th>
-                    <th className="text-right px-6 py-4 font-semibold">Total Amount</th>
-                    <th className="text-right px-6 py-4 font-semibold">Paid</th>
-                    <th className="text-right px-6 py-4 font-semibold">Pending</th>
-                    <th className="text-center px-6 py-4 font-semibold">Actions</th>
+                    <th className="text-left px-6 py-4 font-semibold">{t('farmers.farmerName')}</th>
+                    <th className="text-left px-6 py-4 font-semibold">{t('farmers.phone')}</th>
+                    <th className="text-left px-6 py-4 font-semibold">{t('farmers.village')}</th>
+                    <th className="text-right px-6 py-4 font-semibold">{t('farmers.totalQty')}</th>
+                    <th className="text-right px-6 py-4 font-semibold">{t('farmers.totalAmount')}</th>
+                    <th className="text-right px-6 py-4 font-semibold">{t('common.paid')}</th>
+                    <th className="text-right px-6 py-4 font-semibold">{t('farmers.pendingAmount')}</th>
+                    <th className="text-center px-6 py-4 font-semibold">{t('common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EAECE6] bg-white">
@@ -365,8 +367,8 @@ export default function FarmersPage() {
       <Modal
         isOpen={formOpen}
         onClose={() => setFormOpen(false)}
-        title={editing ? 'Edit Farmer Details' : 'Register New Farmer'}
-        subtitle="Enter farmer contact and village information"
+        title={editing ? t('farmers.editFarmer') : t('farmers.registerNewFarmer')}
+        subtitle={t('farmers.registerSubtitle')}
         variant="luxury3d"
         headerIcon={<Leaf className="w-5 h-5" />}
       >
@@ -380,7 +382,7 @@ export default function FarmersPage() {
             className="grid grid-cols-1 sm:grid-cols-2 gap-4"
           >
             <Input
-              label="Farmer Name"
+              label={t('farmers.farmerName')}
               name="name"
               leftIcon={User}
               required
@@ -389,7 +391,7 @@ export default function FarmersPage() {
               placeholder="e.g. Muthusamy Gounder"
             />
             <Input
-              label="Phone Number"
+              label={t('farmers.phone')}
               name="phone"
               leftIcon={Phone}
               required
@@ -405,7 +407,7 @@ export default function FarmersPage() {
             transition={{ duration: 0.25, delay: prefersReduced ? 0 : 0.09 }}
           >
             <Input
-              label="Village / Town"
+              label={t('farmers.village')}
               name="village"
               leftIcon={MapPin}
               required
@@ -421,12 +423,12 @@ export default function FarmersPage() {
             transition={{ duration: 0.25, delay: prefersReduced ? 0 : 0.13 }}
           >
             <Input
-              label="Full Address"
+              label={t('farmers.fullAddress')}
               name="address"
               leftIcon={Home}
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
-              placeholder="Street, Taluk, District"
+              placeholder={t('farmers.fullAddress')}
             />
           </motion.div>
 
@@ -436,12 +438,12 @@ export default function FarmersPage() {
             transition={{ duration: 0.25, delay: prefersReduced ? 0 : 0.17 }}
           >
             <Textarea
-              label="Notes"
+              label={t('common.notes')}
               name="notes"
               leftIcon={FileText}
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Leaf quality notes, payment terms, etc."
+              placeholder={t('common.notes')}
             />
           </motion.div>
 
@@ -457,14 +459,14 @@ export default function FarmersPage() {
               onClick={() => setFormOpen(false)}
               className="bg-[#F7F5EE] text-[#26342D] border border-[#C5A46D]/45 hover:bg-[#EFECE0] hover:border-[#C5A46D]/75 hover:-translate-y-0.5 px-5 py-2.5 shadow-sm"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
               loading={submitting}
               className="bg-gradient-to-r from-[#176B45] via-[#135A39] to-[#0B2B20] border border-[#C5A46D]/45 text-white hover:from-[#125537] hover:to-[#081F17] hover:scale-[1.02] hover:-translate-y-0.5 shadow-[0_10px_24px_-6px_rgba(23,107,69,0.52)] hover:shadow-[0_14px_30px_-6px_rgba(197,164,109,0.38)] px-6 py-2.5"
             >
-              {editing ? 'Save Changes' : 'Register Farmer'}
+              {editing ? t('farmers.saveChanges') : t('farmers.registerBtn')}
             </Button>
           </motion.div>
         </form>
@@ -551,7 +553,7 @@ export default function FarmersPage() {
       <Modal
         isOpen={!!deleteTarget}
         onClose={() => !deleteSubmitting && setDeleteTarget(null)}
-        title="Delete Farmer"
+        title={t('farmers.deleteFarmer')}
         subtitle={deleteTarget?.name}
         headerIcon={<Trash2 className="w-5 h-5" />}
         size="sm"
@@ -559,9 +561,7 @@ export default function FarmersPage() {
         {deleteTarget && (
           <div className="space-y-4">
             <p className="text-sm text-[#202B24]">
-              Are you sure you want to permanently delete{' '}
-              <span className="font-semibold text-[#0B2B20]">{deleteTarget.name}</span>?
-              This will also remove any linked procurement purchases and adjust inventory batches.
+              {t('farmers.deleteConfirm')} <strong className="text-[#0B2B20]">{deleteTarget.name}</strong>
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button
@@ -570,7 +570,7 @@ export default function FarmersPage() {
                 disabled={deleteSubmitting}
                 onClick={() => setDeleteTarget(null)}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button
                 type="button"
@@ -578,7 +578,7 @@ export default function FarmersPage() {
                 loading={deleteSubmitting}
                 onClick={confirmDeleteFarmer}
               >
-                Confirm Delete
+                {t('common.delete')}
               </Button>
             </div>
           </div>

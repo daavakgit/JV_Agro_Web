@@ -146,6 +146,7 @@ export class UserService {
       password?: string;
       workerId?: string | null;
       mustChangePassword?: boolean;
+      preferredLanguage?: 'en' | 'ta';
     }
   ) {
     let passwordHash: string | undefined;
@@ -167,6 +168,7 @@ export class UserService {
           ...(data.mustChangePassword !== undefined
             ? { mustChangePassword: data.mustChangePassword }
             : {}),
+          ...(data.preferredLanguage ? { preferredLanguage: data.preferredLanguage } : {}),
           ...(passwordHash ? { passwordHash } : {}),
         },
       });
@@ -187,6 +189,7 @@ export class UserService {
       ...(data.mustChangePassword !== undefined
         ? { mustChangePassword: data.mustChangePassword }
         : {}),
+      ...(data.preferredLanguage ? { preferredLanguage: data.preferredLanguage } : {}),
       ...(passwordHash ? { passwordHash } : {}),
       updatedAt: new Date().toISOString(),
     };

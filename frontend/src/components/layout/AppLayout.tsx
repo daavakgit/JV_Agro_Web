@@ -37,6 +37,8 @@ import {
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate } from '@/lib/utils';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { LoadingState, Modal, Button, Input, Textarea, AlertBanner, Badge } from '@/components/ui';
 import { CinematicSidebar, type SidebarNavItem } from '@/components/layout/CinematicSidebar';
 import { CinematicTractor } from '@/components/cinematic/CinematicTractor';
@@ -71,6 +73,7 @@ export function AppLayout({
   backdrop?: 'default' | 'immersive' | 'luxury-ivory';
 }) {
   const { user, loading, logout, hasPermission, isAdmin, isWorker } = useAuth();
+  const { t, tRole, tStage } = useLanguage();
   const {
     batches,
     selectedBatchId,
@@ -149,14 +152,37 @@ export function AppLayout({
     );
   }
 
+  const navLabelMap: Record<string, string> = {
+    '/admin/dashboard': t('nav.dashboard'),
+    '/farmers': t('nav.farmers'),
+    '/purchases': t('nav.purchases'),
+    '/inventory': t('nav.inventory'),
+    '/workers': t('nav.workers'),
+    '/processing': t('nav.processing'),
+    '/salaries': t('nav.salaries'),
+    '/advances': t('nav.advances'),
+    '/karuppatti': t('nav.karuppatti'),
+    '/sales': t('nav.sales'),
+    '/expenses': t('nav.expenses'),
+    '/reports': t('nav.reports'),
+    '/users': t('nav.users'),
+    '/settings': t('nav.settings'),
+  };
+
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     if (item.adminOnly) return isAdmin;
     if (!item.permission) return true;
     return hasPermission(item.permission);
-  });
+  }).map((item) => ({
+    ...item,
+    label: navLabelMap[item.href] || item.label,
+  }));
 
   const currentNav = NAV_ITEMS.find((n) => pathname.startsWith(n.href));
-  const resolvedTitle = pageTitle || currentNav?.label || 'J&V Agro ERP';
+  const resolvedTitle =
+    (currentNav && navLabelMap[currentNav.href]) ||
+    pageTitle ||
+    t('brand.name');
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -452,7 +478,7 @@ export function AppLayout({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search anything or jump..."
+                placeholder={t('common.searchJumpPlaceholder')}
                 className={
                   isImmersive
                     ? 'w-full pl-9 pr-14 py-1.5 text-sm bg-[#0B2B20]/55 backdrop-blur-md border border-white/20 rounded-full text-white placeholder:text-white/75 focus:outline-none focus:bg-[#0B2B20]/80 focus:border-[#C5A46D]/60 focus:ring-2 focus:ring-[#C5A46D]/20 transition-all'
@@ -488,7 +514,7 @@ export function AppLayout({
               >
                 <Layers className={isImmersive ? 'w-3.5 h-3.5 text-[#F6E6C6] shrink-0' : 'w-3.5 h-3.5 text-[#176B45] shrink-0'} />
                 <span className="truncate">
-                  {selectedBatch ? selectedBatch.batchNumber : 'All Batches'}
+                  {selectedBatch ? selectedBatch.batchNumber : t('common.allBatches')}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-75 shrink-0" />
               </button>
@@ -521,7 +547,7 @@ export function AppLayout({
                   title="Create a new fresh batch"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Add Batch</span>
+                  <span className="hidden sm:inline">{t('common.addBatch')}</span>
                 </button>
               )}
 
@@ -536,7 +562,7 @@ export function AppLayout({
                   >
                     <div className="px-3 py-2 border-b border-[#EAECE6] flex items-center justify-between">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B2B20]">
-                        Select Active Batch
+                        {t('common.selectActiveBatch')}
                       </span>
                       <button
                         type="button"
@@ -558,9 +584,9 @@ export function AppLayout({
                         }`}
                       >
                         <div>
-                          <p className="font-semibold">All Batches (Combined)</p>
+                          <p className="font-semibold">{t('common.allBatchesCombined')}</p>
                           <p className="text-[10px] text-[#6A7870]">
-                            View totals across all tobacco batches
+                            {t('common.allBatchesDesc')}
                           </p>
                         </div>
                         {!selectedBatchId && <Check className="w-4 h-4 text-[#176B45]" />}
@@ -589,7 +615,7 @@ export function AppLayout({
                                 </span>
                               </p>
                               <p className="text-[10px] text-[#6A7870] truncate">
-                                Stock: {formatNumber(b.currentQuantity)} {b.quantityUnit} • {b.processingStatus}
+                                {t('common.currentStock')}: {formatNumber(b.currentQuantity)} {b.quantityUnit} • {tStage(b.processingStatus)}
                               </p>
                             </button>
                             <div className="flex items-center gap-1 shrink-0">
@@ -630,7 +656,7 @@ export function AppLayout({
                           className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#176B45] to-[#0B2B20] text-white text-xs font-bold hover:opacity-95 transition-opacity"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#F6E6C6]" />
-                          Create New Batch (Start Fresh Records)
+                          {t('common.createNewBatch')}
                         </button>
                       </div>
                     )}
@@ -638,6 +664,9 @@ export function AppLayout({
                 )}
               </AnimatePresence>
             </div>
+
+            {/* Language Switcher (English / தமிழ்) */}
+            <LanguageSwitcher variant={isImmersive ? 'admin-immersive' : 'admin'} />
 
             {/* Current Business Date Pill */}
             <div
@@ -743,7 +772,7 @@ export function AppLayout({
                         : 'text-[10px] font-semibold text-[#176B45] uppercase tracking-wider'
                     }
                   >
-                    {user.role}
+                    {user.role ? tRole(user.role) : user.role}
                   </p>
                 </div>
                 <ChevronDown className={isImmersive ? 'hidden sm:block w-3.5 h-3.5 text-white/80' : 'hidden sm:block w-3.5 h-3.5 text-[#6A7870]'} />
@@ -769,7 +798,7 @@ export function AppLayout({
                         className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#26342D] hover:bg-[#F7F5EE] hover:text-[#176B45] transition-colors"
                       >
                         <Settings className="w-3.5 h-3.5" />
-                        <span>Business Settings</span>
+                        <span>{t('common.businessSettings')}</span>
                       </Link>
                     )}
                     <button
@@ -781,7 +810,7 @@ export function AppLayout({
                       className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-red-600 hover:bg-red-50 transition-colors"
                     >
                       <LogOut className="w-3.5 h-3.5" />
-                      <span>Sign Out</span>
+                      <span>{t('common.signOut')}</span>
                     </button>
                   </motion.div>
                 )}
@@ -829,14 +858,14 @@ export function AppLayout({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[#F6E6C6] font-semibold transition-colors"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  Batch Details
+                  {t('common.batchDetails')}
                 </button>
                 <button
                   type="button"
                   onClick={() => selectBatch('')}
                   className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium transition-colors"
                 >
-                  Show All Batches
+                  {t('common.showAllBatches')}
                 </button>
               </div>
             </div>

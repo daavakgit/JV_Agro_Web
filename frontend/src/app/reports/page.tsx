@@ -5,6 +5,7 @@ import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatNumber, formatDate, exportToCSV, toInputDate } from '@/lib/utils';
 import { downloadReportPdf, type PdfReportTab } from '@/lib/reportPdf';
 import { useActiveBatch } from '@/context/BatchContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -90,6 +91,7 @@ const TAB_DETAILS: Record<
 
 export default function ReportsPage() {
   const { selectedBatchId, batchVersion } = useActiveBatch();
+  const { t, tStage } = useLanguage();
   const [activeTab, setActiveTab] = useState<ReportTab>('pnl');
   const [datePreset, setDatePreset] = useState('THIS_MONTH');
   const [startDate, setStartDate] = useState('');
@@ -155,17 +157,28 @@ export default function ReportsPage() {
     fetchReport();
   }, [activeTab, datePreset, selectedBatchId, batchVersion]);
 
+  const tabLabelMap: Record<ReportTab, string> = {
+    pnl: t('reports.tabPnl'),
+    batches: t('reports.tabBatches'),
+    purchases: t('reports.tabPurchases'),
+    sales: t('reports.tabSales'),
+    inventory: t('reports.tabInventory'),
+    processing: t('reports.tabProcessing'),
+    salaries: t('reports.tabSalaries'),
+    karuppatti: t('reports.tabKaruppatti'),
+  };
+
   const tabs: { id: ReportTab; label: string }[] = (Object.keys(TAB_DETAILS) as ReportTab[]).map(
-    (id) => ({ id, label: TAB_DETAILS[id].label })
+    (id) => ({ id, label: tabLabelMap[id] })
   );
 
   const presets = [
-    { value: 'TODAY', label: 'Today' },
-    { value: 'YESTERDAY', label: 'Yesterday' },
-    { value: 'THIS_WEEK', label: 'This Week' },
-    { value: 'THIS_MONTH', label: 'This Month' },
-    { value: 'LAST_MONTH', label: 'Last Month' },
-    { value: 'CUSTOM', label: 'Custom Range' },
+    { value: 'TODAY', label: t('common.today') },
+    { value: 'YESTERDAY', label: t('common.yesterday') },
+    { value: 'THIS_WEEK', label: t('common.thisWeek') },
+    { value: 'THIS_MONTH', label: t('common.thisMonth') },
+    { value: 'LAST_MONTH', label: t('common.lastMonth') },
+    { value: 'CUSTOM', label: t('common.customDates') },
   ];
 
   const getPeriodLabel = () => {
@@ -229,10 +242,10 @@ export default function ReportsPage() {
     'bg-gradient-to-r from-[#0B2B20] to-[#124A35] text-xs uppercase tracking-wider text-[#F7F5EE] border-b-2 border-[#C5A46D]';
 
   return (
-    <AppLayout pageTitle="Reports & Financial Analytics" backdrop="luxury-ivory">
+    <AppLayout pageTitle={t('reports.pageTitle')} backdrop="luxury-ivory">
       <PageHeader
-        title="Business Reports & Executive Statements"
-        description="Clear, plain-language accounting reports with one-click styled PDF download, Excel export, and printing."
+        title={t('reports.title')}
+        description={t('reports.description')}
         actions={
           <div className="flex flex-wrap items-center gap-2 no-print">
             <Button
@@ -242,7 +255,7 @@ export default function ReportsPage() {
               className="bg-gradient-to-r from-[#176B45] to-[#0B2B20] hover:from-[#125537] hover:to-[#081F17] text-white shadow-[0_8px_20px_-6px_rgba(23,107,69,0.5)] px-4"
             >
               <FileDown className="w-4 h-4 text-[#F6E6C6]" />
-              Download PDF
+              {t('common.downloadPdf')}
             </Button>
             <Button
               variant="outline"
@@ -251,7 +264,7 @@ export default function ReportsPage() {
               className="border-[#C5A46D]/60 text-[#0B2B20] hover:bg-[#F7F5EE]"
             >
               <Download className="w-4 h-4 text-[#176B45]" />
-              Export Excel (CSV)
+              {t('common.exportCsv')}
             </Button>
             <Button
               variant="secondary"
@@ -259,7 +272,7 @@ export default function ReportsPage() {
               disabled={loading || !data}
             >
               <Printer className="w-4 h-4" />
-              Print
+              {t('common.print')}
             </Button>
           </div>
         }
@@ -363,7 +376,7 @@ export default function ReportsPage() {
         </div>
 
         {loading || !data ? (
-          <LoadingState message="Compiling report from live database..." />
+          <LoadingState message={t('reports.loadingReport')} />
         ) : (
           <div className="space-y-6">
             {/* 1. PROFIT & LOSS REPORT */}
@@ -781,7 +794,7 @@ export default function ReportsPage() {
                           <tr key={b.id} className="even:bg-[#F7F5EE]/50 hover:bg-[#E8EFE9]/40 transition-colors">
                             <td className="px-4 py-3.5 font-mono text-xs font-bold text-[#176B45]">{b.batchNumber}</td>
                             <td className="px-4 py-3.5 font-semibold text-[#0B2B20]">{b.farmerName}</td>
-                            <td className="px-4 py-3.5"><Badge variant="green">{b.processingStatus}</Badge></td>
+                            <td className="px-4 py-3.5"><Badge variant="green">{tStage(b.processingStatus)}</Badge></td>
                             <td className="px-4 py-3.5 text-right tabular-nums font-semibold">{formatNumber(b.currentQuantity)} {b.quantityUnit}</td>
                             <td className="px-4 py-3.5 text-right tabular-nums text-[#5C6B62]">{formatCurrency(b.estimatedRate)}</td>
                             <td className="px-4 py-3.5 text-right tabular-nums font-bold text-[#0B2B20]">{formatCurrency(b.estimatedValue)}</td>
@@ -814,7 +827,7 @@ export default function ReportsPage() {
                         <tr key={r.id} className="even:bg-[#F7F5EE]/50 hover:bg-[#E8EFE9]/40 transition-colors">
                           <td className="px-4 py-3.5 text-[#5C6B62] whitespace-nowrap">{formatDate(r.processingDate)}</td>
                           <td className="px-4 py-3.5 font-mono text-xs font-bold text-[#176B45]">{r.batchNumber || '-'}</td>
-                          <td className="px-4 py-3.5"><Badge variant="green">{r.processingStage}</Badge></td>
+                          <td className="px-4 py-3.5"><Badge variant="green">{tStage(r.processingStage)}</Badge></td>
                           <td className="px-4 py-3.5 text-right tabular-nums">{formatNumber(r.quantity)} Kg</td>
                           <td className="px-4 py-3.5 text-right tabular-nums font-bold text-[#0B2B20]">{formatCurrency(r.totalLabourCost)}</td>
                           <td className="px-4 py-3.5 text-right tabular-nums text-[#5C6B62]">{formatCurrency(r.otherExpenses)}</td>

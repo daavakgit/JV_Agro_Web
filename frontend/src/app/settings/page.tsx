@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { PROCESSING_STAGES } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { AppLayout } from '@/components/layout/AppLayout';
 import {
   Card,
@@ -18,6 +19,7 @@ import { Save, Plus, X, KeyRound, Building2, Sliders, Tags } from 'lucide-react'
 
 export default function SettingsPage() {
   const { isAdmin } = useAuth();
+  const { t, tStage } = useLanguage();
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -76,7 +78,7 @@ export default function SettingsPage() {
         expenseCategories: settings.expenseCategories,
       });
       setSettings(res.data.data);
-      setSuccess('Business settings and configurable rates saved successfully.');
+      setSuccess(t('settings.settingsSaved'));
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -136,17 +138,17 @@ export default function SettingsPage() {
   };
 
   return (
-    <AppLayout pageTitle="Business Settings">
+    <AppLayout pageTitle={t('settings.pageTitle')}>
       <PageHeader
-        title="System Configuration & Rates"
-        description="Configure company profile, default worker wages, stage-wise processing rates, custom expense categories, and account security."
+        title={t('settings.title')}
+        description={t('settings.description')}
       />
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess('')} />}
 
       {loading || !settings ? (
-        <LoadingState message="Loading business configuration..." />
+        <LoadingState message={t('settings.loadingSettings')} />
       ) : (
         <div className="space-y-6">
           <form onSubmit={handleSaveSettings} className="space-y-6">
@@ -154,29 +156,29 @@ export default function SettingsPage() {
             <Card className="p-6">
               <div className="flex items-center gap-2.5 mb-4">
                 <Building2 className="w-5 h-5 text-[#245C3A]" />
-                <h3 className="text-base font-bold text-[#202B24]">Company Identity &amp; Localization</h3>
+                <h3 className="text-base font-bold text-[#202B24]">{t('settings.title')}</h3>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
-                  label="Business Name"
+                  label={t('settings.businessName')}
                   disabled={!isAdmin}
                   value={settings.businessName || ''}
                   onChange={(e) => setSettings({ ...settings, businessName: e.target.value })}
                 />
                 <Input
-                  label="Tagline"
+                  label={t('settings.tagline')}
                   disabled={!isAdmin}
                   value={settings.tagline || ''}
                   onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
                 />
                 <Input
-                  label="Contact Number"
+                  label={t('settings.contactNumber')}
                   disabled={!isAdmin}
                   value={settings.contactNumber || ''}
                   onChange={(e) => setSettings({ ...settings, contactNumber: e.target.value })}
                 />
                 <Input
-                  label="Business Email"
+                  label={t('settings.email')}
                   type="email"
                   disabled={!isAdmin}
                   value={settings.email || ''}
@@ -184,7 +186,7 @@ export default function SettingsPage() {
                 />
                 <div className="md:col-span-2">
                   <Input
-                    label="Business Address"
+                    label={t('settings.address')}
                     disabled={!isAdmin}
                     value={settings.address || ''}
                     onChange={(e) => setSettings({ ...settings, address: e.target.value })}
@@ -217,7 +219,7 @@ export default function SettingsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 pb-5 border-b border-[#E5E9E2]">
                 <Input
-                  label="Default Male Worker Rate Per Pudi (₹)"
+                  label={t('settings.defaultMalePudiRate')}
                   type="number"
                   step="0.5"
                   min="0"
@@ -226,7 +228,7 @@ export default function SettingsPage() {
                   onChange={(e) => setSettings({ ...settings, defaultMalePudiRate: e.target.value })}
                 />
                 <Input
-                  label="Default Female Worker Daily Wage (₹)"
+                  label={t('settings.defaultFemaleDailyWage')}
                   type="number"
                   step="1"
                   min="0"
@@ -235,7 +237,7 @@ export default function SettingsPage() {
                   onChange={(e) => setSettings({ ...settings, defaultFemaleDailyWage: e.target.value })}
                 />
                 <Select
-                  label="Weekly Payroll Cycle Start Day"
+                  label={t('settings.payrollWeekStartDay')}
                   disabled={!isAdmin}
                   value={settings.payrollWeekStartDay || 'MONDAY'}
                   onChange={(e) => setSettings({ ...settings, payrollWeekStartDay: e.target.value })}
@@ -252,13 +254,13 @@ export default function SettingsPage() {
               </div>
 
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#245C3A] mb-3">
-                Stage-Wise Processing Labour Rates (₹ per unit)
+                {t('processing.title')}
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {PROCESSING_STAGES.map((stage) => (
                   <Input
                     key={stage}
-                    label={stage}
+                    label={tStage(stage)}
                     type="number"
                     step="0.5"
                     min="0"
@@ -309,7 +311,7 @@ export default function SettingsPage() {
                     }}
                   />
                   <Button type="button" variant="secondary" onClick={handleAddCategory}>
-                    <Plus className="w-4 h-4" /> Add
+                    <Plus className="w-4 h-4" /> {t('common.add')}
                   </Button>
                 </div>
               )}
@@ -319,7 +321,7 @@ export default function SettingsPage() {
               <div className="flex justify-end">
                 <Button type="submit" loading={saving} size="lg">
                   <Save className="w-4 h-4" />
-                  Save Business Settings
+                  {t('settings.saveSettings')}
                 </Button>
               </div>
             )}
@@ -329,18 +331,18 @@ export default function SettingsPage() {
           <Card className="p-6">
             <div className="flex items-center gap-2.5 mb-4">
               <KeyRound className="w-5 h-5 text-[#245C3A]" />
-              <h3 className="text-base font-bold text-[#202B24]">Change Account Password</h3>
+              <h3 className="text-base font-bold text-[#202B24]">{t('workerPortal.changePasswordTitle')}</h3>
             </div>
             <form onSubmit={handleChangePassword} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
               <Input
-                label="Current Password"
+                label={t('workerPortal.currentPassword')}
                 type="password"
                 required
                 value={pwForm.currentPassword}
                 onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
               />
               <Input
-                label="New Password (min 6 chars)"
+                label={t('workerPortal.newPassword')}
                 type="password"
                 required
                 minLength={6}
@@ -348,7 +350,7 @@ export default function SettingsPage() {
                 onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })}
               />
               <Input
-                label="Confirm New Password"
+                label={t('workerPortal.confirmNewPassword')}
                 type="password"
                 required
                 minLength={6}
@@ -357,7 +359,7 @@ export default function SettingsPage() {
               />
               <div className="md:col-span-3 flex justify-end">
                 <Button type="submit" variant="outline" loading={pwLoading}>
-                  Update Password
+                  {t('workerPortal.updatePasswordBtn')}
                 </Button>
               </div>
             </form>

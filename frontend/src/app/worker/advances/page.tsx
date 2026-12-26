@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import api, { getErrorMessage } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { WorkerLayout } from '@/components/layout/WorkerLayout';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   WorkerCard,
   WorkerPageHeading,
@@ -17,6 +18,7 @@ import { HandCoins, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 const ADV_PAGE_SIZE = 10;
 
 export default function WorkerAdvancesPage() {
+  const { t, tMethod } = useLanguage();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -48,17 +50,17 @@ export default function WorkerAdvancesPage() {
   );
 
   return (
-    <WorkerLayout pageTitle="My Advances">
+    <WorkerLayout pageTitle={t('nav.workerAdvances')}>
       <WorkerPageHeading
-        title="My Advance Ledger"
-        description="Track every advance you received and every deduction recovered through weekly salary statements."
+        title={t('workerPortal.advanceLedgerTitle')}
+        description={t('workerPortal.advanceLedgerDesc')}
       />
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError('')} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <WorkerKpiCard
-          title="Total Advance Received"
+          title={t('workerPortal.totalAdvanceReceived')}
           value={formatCurrency(summary.totalAdvancesIssued || 0)}
           numericValue={Number(summary.totalAdvancesIssued) || 0}
           formatter={formatCurrency}
@@ -67,7 +69,7 @@ export default function WorkerAdvancesPage() {
           delay={0.05}
         />
         <WorkerKpiCard
-          title="Total Advance Recovered"
+          title={t('workerPortal.totalAdvanceRecovered')}
           value={formatCurrency(summary.totalRecoveredFromSalary || 0)}
           numericValue={Number(summary.totalRecoveredFromSalary) || 0}
           formatter={formatCurrency}
@@ -76,7 +78,7 @@ export default function WorkerAdvancesPage() {
           delay={0.1}
         />
         <WorkerKpiCard
-          title="Remaining Advance Balance"
+          title={t('workerPortal.remainingAdvanceBalance')}
           value={formatCurrency(summary.currentOutstandingAdvance || 0)}
           numericValue={Number(summary.currentOutstandingAdvance) || 0}
           formatter={formatCurrency}
@@ -91,8 +93,8 @@ export default function WorkerAdvancesPage() {
           <WorkerTableSkeleton rows={5} />
         ) : events.length === 0 ? (
           <WorkerEmptyState
-            title="No advance transactions"
-            description="You have no recorded salary advances or advance deductions."
+            title={t('workerPortal.noAdvanceTransactions')}
+            description={t('workerPortal.noAdvanceTransactionsDesc')}
           />
         ) : (
           <>
@@ -100,13 +102,13 @@ export default function WorkerAdvancesPage() {
               <table className="w-full text-[13.5px]">
                 <thead className="bg-[#171A18] text-[10.5px] uppercase tracking-[0.14em] text-[#D8C29A] border-b border-[#B08D57]/60">
                   <tr>
-                    <th className="text-left px-5 py-3.5 font-semibold">Date</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Transaction Type</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Reference #</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Method</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Amount</th>
-                    <th className="text-right px-5 py-3.5 font-semibold">Balance After</th>
-                    <th className="text-left px-5 py-3.5 font-semibold">Details</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('common.date')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.transactionType')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.referenceNo')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.method')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('common.amount')}</th>
+                    <th className="text-right px-5 py-3.5 font-semibold">{t('workerPortal.balanceAfter')}</th>
+                    <th className="text-left px-5 py-3.5 font-semibold">{t('workerPortal.details')}</th>
                   </tr>
                 </thead>
                 <tbody
@@ -127,11 +129,11 @@ export default function WorkerAdvancesPage() {
                       <td className="px-5 py-4">
                         {ev.entryType === 'ADVANCE_GIVEN' ? (
                           <span className="inline-flex items-center gap-1 font-medium text-[#8F6532]">
-                            <ArrowUpRight className="w-4 h-4 text-[#B08D57]" /> Advance Received
+                            <ArrowUpRight className="w-4 h-4 text-[#B08D57]" /> {t('advances.advanceReceived')}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 font-medium text-[#242923]">
-                            <ArrowDownLeft className="w-4 h-4 text-[#85877F]" /> Deducted from Salary
+                            <ArrowDownLeft className="w-4 h-4 text-[#85877F]" /> {t('advances.deductedFromSalary')}
                           </span>
                         )}
                       </td>
@@ -140,7 +142,7 @@ export default function WorkerAdvancesPage() {
                       </td>
                       <td className="px-5 py-4">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#F5F3ED] text-[#242923] border border-[#E8E3D9]">
-                          {ev.paymentMethod || 'CASH'}
+                          {tMethod(ev.paymentMethod || 'CASH')}
                         </span>
                       </td>
                       <td

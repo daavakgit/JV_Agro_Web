@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/context/LanguageContext';
 import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { X, AlertCircle, CheckCircle2, Loader2, Inbox, ChevronLeft, ChevronRight, Leaf } from 'lucide-react';
 
@@ -384,10 +385,11 @@ export function Badge({
 }
 
 export function PaymentStatusBadge({ status }: { status?: string }) {
+  const { t } = useLanguage();
   const s = (status || 'PENDING').toUpperCase();
-  if (s === 'PAID') return <Badge variant="success">Paid</Badge>;
-  if (s === 'PARTIAL') return <Badge variant="warning">Partial</Badge>;
-  return <Badge variant="danger">Pending</Badge>;
+  if (s === 'PAID') return <Badge variant="success">{t('common.paid')}</Badge>;
+  if (s === 'PARTIAL') return <Badge variant="warning">{t('common.partial')}</Badge>;
+  return <Badge variant="danger">{t('common.pending')}</Badge>;
 }
 
 // Global HMR-safe, stack-safe body scroll lock set so closing an inner modal or hot-reloading never traps page scroll
@@ -681,31 +683,33 @@ export function PageHeader({
 // ==========================================
 // FEEDBACK STATES (Loading / Empty / Alert)
 // ==========================================
-export function LoadingState({ message = 'Loading records...' }: { message?: string }) {
+export function LoadingState({ message }: { message?: string }) {
+  const { t } = useLanguage();
   return (
     <div className="flex flex-col items-center justify-center py-16 text-[#7A857D]">
       <Loader2 className="w-8 h-8 animate-spin text-[#245C3A] mb-3" />
-      <p className="text-sm font-medium">{message}</p>
+      <p className="text-sm font-medium">{message || t('common.loading')}</p>
     </div>
   );
 }
 
 export function EmptyState({
-  title = 'No records found',
-  description = 'Get started by adding a new record using the button above.',
+  title,
+  description,
   action,
 }: {
   title?: string;
   description?: string;
   action?: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
     <div className="flex flex-col items-center justify-center py-14 px-4 text-center">
       <div className="w-12 h-12 rounded-2xl bg-[#F8F7F0] border border-[#E5E9E2] flex items-center justify-center mb-3 text-[#7A857D]">
         <Inbox className="w-6 h-6" />
       </div>
-      <h3 className="text-base font-semibold text-[#202B24]">{title}</h3>
-      <p className="text-sm text-[#7A857D] mt-1 max-w-sm">{description}</p>
+      <h3 className="text-base font-semibold text-[#202B24]">{title || t('common.noRecords')}</h3>
+      {description && <p className="text-sm text-[#7A857D] mt-1 max-w-sm">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -764,6 +768,7 @@ export function TablePagination({
   itemLabel?: string;
   onPageChange: (page: number, direction: 'next' | 'prev') => void;
 }) {
+  const { t, lang } = useLanguage();
   if (totalItems <= 0) return null;
 
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
@@ -794,11 +799,22 @@ export function TablePagination({
     <div className="px-5 py-3.5 bg-[#F8F7F0] border-t border-[#E5E9E2] flex flex-wrap items-center justify-between gap-3 text-xs text-[#7A857D]">
       <div className="flex items-center gap-2">
         <span>
-          Showing <strong className="text-[#202B24]">{startItem}–{endItem}</strong> of{' '}
-          <strong className="text-[#202B24]">{totalItems}</strong> {itemLabel}
+          {lang === 'ta' ? (
+            t('common.showingRange', {
+              start: startItem,
+              end: endItem,
+              total: totalItems,
+              label: '',
+            })
+          ) : (
+            <>
+              Showing <strong className="text-[#202B24]">{startItem}–{endItem}</strong> of{' '}
+              <strong className="text-[#202B24]">{totalItems}</strong> {itemLabel}
+            </>
+          )}
         </span>
         <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-white border border-[#E5E9E2] text-[11px] font-medium text-[#245C3A]">
-          Page {safePage} of {totalPages}
+          {t('common.pageOf', { page: safePage, total: totalPages })}
         </span>
       </div>
 
@@ -810,7 +826,7 @@ export function TablePagination({
           className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold border border-[#E5E9E2] bg-white text-[#202B24] transition-all duration-200 hover:bg-[#245C3A]/5 hover:border-[#245C3A]/30 active:scale-95 disabled:opacity-45 disabled:pointer-events-none"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
-          Previous
+          {t('common.previous')}
         </button>
 
         <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-white/80 border border-[#E5E9E2]">
@@ -844,7 +860,7 @@ export function TablePagination({
           onClick={() => goToPage(safePage + 1)}
           className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs font-semibold border border-[#E5E9E2] bg-white text-[#202B24] transition-all duration-200 hover:bg-[#245C3A]/5 hover:border-[#245C3A]/30 active:scale-95 disabled:opacity-45 disabled:pointer-events-none"
         >
-          Next
+          {t('common.next')}
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </div>
